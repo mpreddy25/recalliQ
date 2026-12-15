@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' blob: data:; connect-src 'self' blob: data:">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#0d0f12">
+<title>ReCalliQ</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="phone">
+  <header>
+    <button class="wordmark" id="home" aria-label="ReCalliQ, back to all items">ReCall<b>iQ</b></button>
+    <button class="privacy" id="privacy" aria-haspopup="dialog">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 4.6-2.9 8.2-7 10-4.1-1.8-7-5.4-7-10V6z"/><path d="M9 12l2.2 2.2L15.3 10"/></svg>
+      <span id="privacy-text">0 KB Cloud Traffic · 100% Offline</span>
+    </button>
+    <p class="network" id="network" role="status"></p>
+  </header>
+
+  <main id="main">
+    <section id="answer" aria-live="polite" hidden></section>
+    <section id="intro">
+      <h1>What do you need to remember?</h1>
+      <div class="chips" id="chips"></div>
+    </section>
+    <section>
+      <h2 id="list-title"></h2>
+      <ul class="items" id="items"></ul>
+    </section>
+  </main>
+
+  <form class="ask" id="ask" autocomplete="off">
+    <p class="hint" id="hint" role="status" hidden></p>
+    <div class="bar">
+      <button type="button" class="round" id="add" aria-label="Add a photo or screenshot">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+      <input id="query" type="text" enterkeyhint="search" placeholder="Ask your phone" aria-label="Ask your phone">
+      <button type="button" class="round mic" id="mic" aria-label="Ask by voice">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg></button>
+    </div>
+  </form>
+
+  <dialog id="sheet"></dialog>
+  <dialog id="viewer"></dialog>
+  <input type="file" id="pick-camera" accept="image/*" capture="environment" hidden>
+  <input type="file" id="pick-file" accept="image/*" hidden>
+</div>
+<script type="module" src="js/ui/app.js"></script>
+</body>
+</html>

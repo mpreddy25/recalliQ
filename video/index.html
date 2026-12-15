@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>ReCalliQ demo video</title>
+<style>
+:root{--bg:#0d0f12;--panel:#171a1f;--line:#2c313a;--text:#f3f1ec;--muted:#a3a9b3;--accent:#ff9d42;--safe:#6fdca4}
+*{box-sizing:border-box;margin:0}
+body{background:#000;overflow:hidden}
+#stage{position:relative;width:1920px;height:1080px;overflow:hidden;background:var(--bg);color:var(--text);font-family:"Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;perspective:2200px}
+#stage>*,.abs{position:absolute}
+.glow{width:1500px;height:1500px;border-radius:50%;background:radial-gradient(circle,#ff9d4230,#ff9d4200 65%)}
+.card{left:0;top:0;border-radius:18px;overflow:hidden;box-shadow:0 30px 70px #000a;background:#222;transform-origin:center}
+.card img{display:block;width:100%;height:100%;object-fit:cover;object-position:top}
+.big{font-weight:700;letter-spacing:-.035em;line-height:1.04;font-size:118px}
+.mid{font-weight:600;letter-spacing:-.02em;font-size:46px;line-height:1.25;color:var(--muted)}
+.hl{color:var(--accent)}.ok{color:var(--safe)}
+.center{left:0;width:1920px;text-align:center}
+#phone{width:436px;height:916px;left:742px;top:82px;border-radius:58px;background:#050607;padding:12px;box-shadow:0 0 0 2px #3a404b,0 0 0 9px #15181d,0 60px 130px #000d;transform-origin:center}
+#screen{width:412px;height:892px;border-radius:46px;display:block}
+#panel{left:12px;top:12px;width:412px;height:892px;border-radius:46px;background:#11141af2;padding:60px 24px}
+#panel h4{font-size:25px;font-weight:600;margin-bottom:22px}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.tile{height:92px;border-radius:26px;padding:0 18px;display:flex;align-items:center;gap:13px;font-size:17px;font-weight:600;background:#272c35;color:#a3a9b3}
+.tile svg,.ic{width:30px;height:30px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.finger{width:64px;height:64px;border-radius:50%;background:#ffffff55;border:3px solid #fff}
+.wordmark{font-weight:700;letter-spacing:-.04em;white-space:nowrap}
+.wordmark b{color:var(--accent)}
+.note{left:80px;bottom:52px;font-size:25px;color:var(--muted);font-weight:600}
+.row{left:360px;width:1200px;height:145px;border-top:2px solid var(--line);display:grid;grid-template-columns:400px 1fr;align-items:center;font-size:52px;font-weight:600}
+.row .k{color:var(--muted)}
+.box{border-radius:5px;background:#ff9d4240;border:2.5px solid #e8590c}
+</style></head>
+<body><div id="stage"></div><script type="module" src="scene.js"></script></body></html>

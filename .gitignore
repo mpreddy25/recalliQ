@@ -33,3 +33,9 @@ google-services.json
 
 # Android Profiling
 *.hprof
+
+# Node (dev tools only, the app itself has no install step)
+node_modules/
+
+# Video build files
+video/work/
