@@ -1,0 +1,65 @@
+package com.edgemind.recalliq.domain.model
+
+/** Where an item came from. Round 2 sources only; see docs/ARCHITECTURE.md §0. */
+enum class SourceKind { SCREENSHOT, PHOTO, PDF, SMS, CAMERA_SCAN, SHARED, SAMPLE }
+
+/** What the item is about, decided by the fact extractor. */
+enum class ItemKind { TRAVEL, WIFI, RECEIPT, BILL, CONTACT, NOTE }
+
+/** One labelled value read from an item, e.g. key = "pnr", label = "PNR", value = "SB4KRT". */
+data class Fact(val key: String, val label: String, val value: String)
+
+/** A recognised word and its box in the source image, used to highlight the answer. */
+data class WordBox(val text: String, val x: Int, val y: Int, val w: Int, val h: Int)
+
+data class MemoryItem(
+    val id: String,
+    val source: SourceKind,
+    /** ISO-8601 date or date-time. */
+    val savedAt: String,
+    val kind: ItemKind,
+    val title: String,
+    val text: String,
+    val facts: List<Fact> = emptyList(),
+    val words: List<WordBox> = emptyList(),
+    /** content:// or asset path of the original, if there is one. */
+    val sourceUri: String? = null,
+    val vector: FloatArray = FloatArray(0),
+) {
+    fun fact(key: String): String? = facts.firstOrNull { it.key == key }?.value
+
+    // FloatArray breaks data-class equality; identity is the id.
+    override fun equals(other: Any?) = other is MemoryItem && other.id == id
+    override fun hashCode() = id.hashCode()
+}
+
+/** A search result. [coverage] is the rarity-weighted share of query words the item contains. */
+data class Hit(val item: MemoryItem, val coverage: Double, val score: Double)
+
+sealed interface Answer {
+    /** Nothing on the phone matches well enough. We say so instead of guessing. */
+    data object NotFound : Answer
+
+    /** An exact value read from a stored fact. Instant, no model involved. */
+    data class Exact(
+        val value: String,
+        val label: String,
+        val sentence: String,
+        val item: MemoryItem,
+        /** True when the question asked for exactly this fact. */
+        val direct: Boolean,
+    ) : Answer
+
+    /** Written by the on-device language model from the cited items. */
+    data class Generated(val text: String, val citations: List<MemoryItem>) : Answer
+}
+
+/** Which engine produced an answer, for the benchmark dashboard. */
+enum class AnswerEngineKind { FAST_PATH, SLM_GPU, SLM_CPU, SLM_NPU }
+
+data class AskResult(
+    val answer: Answer,
+    val hits: List<Hit>,
+    val elapsedMs: Long,
+    val engine: AnswerEngineKind,
+)
