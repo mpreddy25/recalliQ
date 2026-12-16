@@ -13,11 +13,16 @@ ReCalliQ turns your phone's chaotic screenshots, UPI receipts, PDFs, and documen
 
 Every smartphone is a graveyard of 5,000+ screenshots, payment receipts, warranty bills, and PDFs. Cloud AI assistants can't solve this because users refuse to upload private financial and ID documents to external servers, and cloud search fails without internet.
 
+## Round 2: Native Android App
+
+The native app is in [`android/`](./android). Open that folder in Android Studio and run `app`. It works on first launch with no setup and no internet: five fictional sample items are indexed, and you can add your own photos. See [android/README.md](./android/README.md).
+
 ## Try the Round 1 Prototype
 
 You need [Node.js](https://nodejs.org). There is nothing to install.
 
 ```
+cd prototype-web
 npm start
 ```
 
@@ -29,7 +34,7 @@ Open http://localhost:5173 in Chrome, wait for "Ready", turn on Airplane Mode, a
 - How much did I pay Lakshmi Kirana?
 - What is Priya's phone number?
 
-Then tap **+**, add [this electricity bill](./web/samples/electricity-bill.jpg), and ask when it is due.
+Then tap **+**, add [this electricity bill](./prototype-web/web/samples/electricity-bill.jpg), and ask when it is due.
 
 To use a phone on the same Wi-Fi, run `npm run phone` and open the address it prints. All sample data is fictional.
 
@@ -53,4 +58,11 @@ The layers are separate so each engine can be replaced on its own. See [Architec
 
 ## Development
 
-`npm test` runs the recall tests. The OCR engine and its language data (Apache 2.0) are bundled in `web/vendor/`.
+| Folder | What it is |
+|---|---|
+| `android/` | Round 2 native app: `:app`, `:core-domain`, `:core-data` |
+| `prototype-web/` | Round 1 web prototype. `npm test` there runs the recall tests; its OCR engine and language data (Apache 2.0) are in `web/vendor/` |
+| `docs/` | Pitch deck, demo video, [architecture](./docs/ARCHITECTURE.md) |
+| `video/` | Scripts that build the demo video |
+
+`cd android && ./gradlew :core-domain:test` runs the same recall questions against the Kotlin engine.

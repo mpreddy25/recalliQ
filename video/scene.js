@@ -38,7 +38,7 @@ const load = async (src) => { const img = new Image(); img.src = src; await img.
 
 // ---------- assets ----------
 const SAMPLES = ['ac-bill', 'flight-pnr', 'wifi-password', 'upi-receipt', 'business-card', 'electricity-bill'];
-const art = Object.fromEntries(await Promise.all(SAMPLES.map(async (n) => [n, await load(`../web/samples/${n}.jpg`)])));
+const art = Object.fromEntries(await Promise.all(SAMPLES.map(async (n) => [n, await load(`../prototype-web/web/samples/${n}.jpg`)])));
 const screens = Object.fromEntries(await Promise.all(shots.map(async (n) => [n, await load(`work/app/${n}.jpg`)])));
 const LENS = '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.500L21 21"/>';
 const PLANE = '<path d="M21 15.5v-2l-7.5-4.500V4a1.5 1.5 0 0 0-3 0v5L3 13.500v2l7.5-2v4.500L8 19.800V21l4-1 4 1v-1.200L13.5 18v-4.500z"/>';

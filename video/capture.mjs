@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 
 const dir = fileURLToPath(new URL('./work/app/', import.meta.url));
-const bill = fileURLToPath(new URL('../web/samples/electricity-bill.jpg', import.meta.url));
+const bill = fileURLToPath(new URL('../prototype-web/web/samples/electricity-bill.jpg', import.meta.url));
 await mkdir(dir, { recursive: true });
 
 const browser = await chromium.launch({ channel: 'chrome' });

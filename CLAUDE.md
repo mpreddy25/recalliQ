@@ -10,7 +10,7 @@
 ## 2. Non-Negotiable Constraints (Hackathon Rubric)
 - **Airplane Mode Test:** Core indexing, OCR, search, and Q&A MUST work 100% offline. Never default to cloud APIs (OpenAI, Gemini API, etc.) for core retrieval or privacy-sensitive data.
 - **Target Hardware (Finale):** iQOO 16 (Snapdragon 8 Elite Extreme Gen 6, 16GB LPDDR5X RAM, UFS 4.1 storage, 50MP OIS camera, Android 17).
-- **HackTracker Efficiency (60% of Final Score):** At the finale, a background profiler measures battery drain, heat, CPU/GPU load, memory, and frame rate.
+- **On-phone judging (60 points):** working solution on the iQOO 16 (30) + use of AI and the phone (20) + HackTracker performance and integrity (10). HackTracker is a background profiler measuring battery drain, heat, CPU/GPU load, memory, and frame rate. Do not describe HackTracker as 60% of the score.
   - Run indexing in short, battery-aware bursts (or WorkManager idle/charging jobs)—never continuous heavy polling.
   - Keep UI smooth (60/120+ fps) and unload heavy models from RAM when idle.
 
@@ -42,7 +42,12 @@
 - Tune model quantization & NPU delegation for Snapdragon 8 Elite Gen 6.
 - Optimize for HackTracker (minimal thermal throttling, low background drain).
 
+### Repository layout (since Dec 16)
+- `android/` Round 2 native app, 3 modules: `:app` (Compose UI, Hilt, manifest without INTERNET), `:core-domain` (pure Kotlin ports, use cases, rules), `:core-data` (Room/SQLCipher, ML Kit). Round 2 scope is in `docs/ARCHITECTURE.md` §0.
+- `prototype-web/` Round 1 web prototype (frozen). `docs/` deck and video: do not modify.
+
 ## 5. Coding & Collaboration Rules for Claude
-- Keep code modular with clean separation between `ui/`, `ocr/`, `index/`, and `ai/` layers so we can swap lightweight Phase 1 engines for full NPU/SLM engines in Phase 2 without rewriting the UI.
+- Keep the domain (`:core-domain`) free of Android imports. Engines sit behind its ports and are chosen only in `app/.../di/AppModule.kt`, so lightweight engines can be swapped for NPU/SLM engines without touching the UI.
+- Commit as `PRASANTH REDDY M <prasanthreddy.maddala@gmail.com>` (set in this repo's git config).
 - Always prioritize working, testable code over boilerplate.
 - Before adding any dependency, verify it supports **100% offline Android execution**.
