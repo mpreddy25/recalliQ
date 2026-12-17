@@ -25,7 +25,8 @@ dependencies {
     api(project(":core-domain"))
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.androidx.core.ktx)
-    implementation(libs.androidx.room.runtime)
+    // api: RecallDatabase extends RoomDatabase and :app provides it through Hilt.
+    api(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
     implementation(libs.sqlcipher.android)

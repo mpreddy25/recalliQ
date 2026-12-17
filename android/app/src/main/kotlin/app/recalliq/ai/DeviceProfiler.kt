@@ -39,9 +39,9 @@ data class DeviceProfile(
     companion object {
         const val MB = 1024L * 1024L
         private const val GB = 1024L * MB
-        // totalMem reports a little less than the marketing size, so the cut-offs sit just below 6 and 8 GB.
-        private const val STANDARD_MIN_RAM = 5L * GB + 512L * MB
-        private const val PLUS_MIN_RAM = 7L * GB + 512L * MB
+        // totalMem reports a little less than the marketing size, so the cut-offs sit 1 GB below 6 and 8 GB.
+        private const val STANDARD_MIN_RAM = 5L * GB
+        private const val PLUS_MIN_RAM = 7L * GB
 
         fun detect(context: Context): DeviceProfile {
             val am = context.getSystemService(ActivityManager::class.java)
