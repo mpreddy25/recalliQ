@@ -12,7 +12,7 @@ ReCalliQ is a private, on-device memory app for Android phones. It does semantic
 - Kotlin + Jetpack Compose (Material 3), Hilt, Room on SQLCipher (FTS5 + int8 vectors).
 - ML Kit Text Recognition (bundled) for OCR; PDF text layer with OCR fallback.
 - Embeddings: built-in `ConceptHashEmbedder` now, EmbeddingGemma (imported) later.
-- Language model: LiteRT-LM (`LiteRtLmAnswerEngine`), backend ladder NPU → GPU → CPU, Gemma 3 1B / Gemma 4 E2B by tier.
+- Language model: LiteRT-LM (`LiteRtLmAnswerEngine`), backend ladder NPU → GPU → CPU, Qwen3 0.6B / Gemma 4 E2B by tier.
 - Modules: `:app`, `:core-domain` (pure Kotlin, no Android imports), `:core-data`. Package `app.recalliq`.
 
 ## Current phase

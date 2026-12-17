@@ -282,7 +282,7 @@ All models run on the device. None are downloaded by the app at runtime (see §7
 | Text from PDFs | **PDF text layer** (PdfRenderer text APIs on newer Android, PdfBox-Android fallback), OCR per page only when a page has no text | 0 | CPU | Most PDFs already have text, so skip OCR and save battery |
 | What is in a photo | **ML Kit Image Labeling** (bundled) | ~6 MB | CPU | Lets "photo of my car's number plate" or "dog at the beach" match photos with little or no text |
 | Meaning of text (embeddings) | **EmbeddingGemma (~300M), int8, Matryoshka truncated to 256 dims** | < 200 MB | NPU or GPU via LiteRT | Best-in-class small multilingual embedder (100+ languages, so Hindi and Hinglish queries work), 2K token context, built for phones |
-| Answers in natural language | **Gemma 3 1B (int4)** on 6 GB+ phones, **Gemma 4 E2B** on 8 GB+ phones for harder questions (tiers in §5.3) | 0.66 GB / 2.6 GB | NPU / GPU / CPU fallback | See §5.3 |
+| Answers in natural language | **Qwen3 0.6B** on 6 GB+ phones, **Gemma 4 E2B** on 8 GB+ phones for harder questions (tiers in §5.3) | 0.6 GB / 2.5 GB | NPU / GPU / CPU fallback | See §5.3 |
 | Voice in | **Android on-device `SpeechRecognizer`** (`createOnDeviceSpeechRecognizer`) | system | system | No extra model, English and Hindi packs available offline; whisper.cpp tiny as fallback |
 | Voice out (optional) | Android `TextToSpeech` with offline voices | system | system | Reads the answer aloud while driving or cooking |
 | Exact facts | **Our own rule-based extractor** (ported from the web prototype) | 0 | CPU | Instant and exact for PNRs, amounts, UPI ids, dates, IFSC, expiry dates. A language model is slower and can mistype a digit |
@@ -301,8 +301,8 @@ All models run on the device. None are downloaded by the app at runtime (see §7
 | Tier | Detected by | Language model | Backend ladder |
 |---|---|---|---|
 | **Lite** | < 6 GB RAM, or no model imported, or 32-bit only | None. Fast path: facts + hybrid search + extractive answer | — |
-| **Standard** | 6–8 GB RAM | **Gemma 3 1B int4** (~0.66 GB) | GPU → CPU |
-| **Plus** | ≥ 8 GB RAM | **Gemma 4 E2B** (~2.6 GB) for harder questions, Gemma 3 1B for quick ones | NPU (if a build exists for the SoC) → GPU → CPU |
+| **Standard** | 6–8 GB RAM | **Qwen3 0.6B** (~0.6 GB) | GPU → CPU |
+| **Plus** | ≥ 8 GB RAM | **Gemma 4 E2B** (~2.5 GB) for harder questions, Qwen3 0.6B for quick ones | NPU (if a build exists for the SoC) → GPU → CPU |
 
 - The tier is computed once from `ActivityManager.MemoryInfo.totalMem`, `Build.SUPPORTED_64_BIT_ABIS` and the imported model files, and shown on the Privacy & Performance screen. The user can force a lower tier.
 - Each backend is tried in order; if `engine.initialize()` throws, the next rung is used and remembered, so a phone without OpenCL falls back to CPU once and never retries GPU.

@@ -9,7 +9,7 @@ import app.recalliq.domain.port.LlmBackend
 enum class DeviceTier(val label: String) {
     /** Fast path only: facts, hybrid search, extractive answers. */
     LITE("Lite (search only)"),
-    /** Small model (Gemma 3 1B class) on GPU or CPU. */
+    /** Small model (Qwen3 0.6B class) on GPU or CPU. */
     STANDARD("Standard (small AI model)"),
     /** Larger model (Gemma 4 E2B class) allowed; NPU tried first. */
     PLUS("Plus (larger AI model)"),
