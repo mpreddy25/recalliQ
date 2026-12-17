@@ -16,16 +16,27 @@ class FastPathAnswerer(private val minCoverage: Double = MIN_COVERAGE) {
     fun answer(query: String, hits: List<Hit>): Answer {
         val top = hits.firstOrNull()
         if (top == null || top.coverage < minCoverage) return Answer.NotFound
-        val item = top.item
         val asked = INTENTS.firstOrNull { it.first.containsMatchIn(query) }?.second.orEmpty()
-        fun pick(keys: List<String>): Fact? = keys.firstNotNullOfOrNull { k -> item.facts.firstOrNull { it.key == k } }
-        val direct = pick(asked)
-        val fact = direct ?: pick(HEADLINE[item.kind].orEmpty())
+        val direct = directAnswers(asked, hits.filter { it.coverage >= maxOf(minCoverage, top.coverage * PEER_COVERAGE) })
+        if (direct.size > 1) return Answer.Several(direct)
+        if (direct.size == 1) return direct.single()
+
+        val item = top.item
+        val fact = HEADLINE[item.kind].orEmpty().firstNotNullOfOrNull { k -> item.facts.firstOrNull { it.key == k } }
             ?: return Answer.Exact(item.title, "Best match", "Here is the closest match.", item, direct = false)
-        val sentence = if (direct != null || asked.isEmpty()) sentenceFor(fact, item)
+        val sentence = if (asked.isEmpty()) sentenceFor(fact, item)
         else "I could not read that detail, but this is the closest match."
-        return Answer.Exact(fact.value, fact.label, sentence, item, direct = direct != null)
+        return Answer.Exact(fact.value, fact.label, sentence, item, direct = false)
     }
+
+    /** The first asked fact that any of these hits holds, read from every hit that has it, newest item first. */
+    private fun directAnswers(asked: List<String>, hits: List<Hit>): List<Answer.Exact> =
+        asked.firstNotNullOfOrNull { key ->
+            hits.mapNotNull { hit ->
+                hit.item.facts.firstOrNull { it.key == key }
+                    ?.let { Answer.Exact(it.value, it.label, sentenceFor(it, hit.item), hit.item, direct = true) }
+            }.ifEmpty { null }
+        }.orEmpty().sortedByDescending { it.item.savedAt }
 
     private fun sentenceFor(fact: Fact, item: MemoryItem): String {
         val get = item::fact
@@ -52,6 +63,8 @@ class FastPathAnswerer(private val minCoverage: Double = MIN_COVERAGE) {
 
     companion object {
         const val MIN_COVERAGE = 0.5
+        /** A hit answers alongside the best one only if it covers nearly as much of the question. */
+        private const val PEER_COVERAGE = 0.9
         private val i = RegexOption.IGNORE_CASE
 
         /** Question pattern -> fact keys to try, in order. First pattern that matches wins. */

@@ -27,7 +27,7 @@ class AskQuestionUseCase(
 ) {
     suspend operator fun invoke(question: String): AskResult {
         val started = nowMs()
-        val hits = ranker.rank(repository.candidates(question), embedder.embed(question), question, limit = 5)
+        val hits = ranker.rank(repository.candidates(question), embedder.embed(question), question, limit = MAX_HITS)
         val fast = fastPath.answer(question, hits)
         val needsModel = fast is Answer.Exact && !fast.direct
         if (!needsModel || slm == null || !slm.isAvailable) {
@@ -46,5 +46,7 @@ class AskQuestionUseCase(
 
     private companion object {
         const val MAX_CONTEXT_ITEMS = 3
+        /** High enough to list every ticket or payment a person is likely to ask about at once. */
+        const val MAX_HITS = 50
     }
 }

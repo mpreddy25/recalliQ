@@ -29,6 +29,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -120,11 +121,14 @@ private fun AnswerCard(result: AskResult, onOpenItem: (String, String?) -> Unit)
                     Text("Not found", style = MaterialTheme.typography.titleLarge)
                     Text("Nothing saved on this phone matches that. ReCalliQ doesn't guess.")
                 }
-                is Answer.Exact -> {
-                    Text(a.label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(a.value, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Teal)
-                    Text(a.sentence)
-                    SourceRow("${a.item.title} · ${a.item.kind.label()} · saved ${a.item.savedAt}") { onOpenItem(a.item.id, a.value) }
+                is Answer.Exact -> ExactAnswer(a, onOpenItem)
+                is Answer.Several -> {
+                    Text("${a.answers.size} matches, newest first", style = MaterialTheme.typography.titleMedium)
+                    a.answers.forEach { one ->
+                        OutlinedCard(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { ExactAnswer(one, onOpenItem) }
+                        }
+                    }
                 }
                 is Answer.Generated -> {
                     Text(a.text, style = MaterialTheme.typography.bodyLarge)
@@ -138,6 +142,14 @@ private fun AnswerCard(result: AskResult, onOpenItem: (String, String?) -> Unit)
             )
         }
     }
+}
+
+@Composable
+private fun ExactAnswer(a: Answer.Exact, onOpenItem: (String, String?) -> Unit) {
+    Text(a.label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(a.value, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Teal)
+    Text(a.sentence)
+    SourceRow("${a.item.title} · ${a.item.kind.label()} · saved ${a.item.savedAt}") { onOpenItem(a.item.id, a.value) }
 }
 
 @Composable

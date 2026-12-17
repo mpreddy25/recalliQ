@@ -50,6 +50,9 @@ sealed interface Answer {
         val direct: Boolean,
     ) : Answer
 
+    /** The asked fact was found in several equally relevant items, newest first. */
+    data class Several(val answers: List<Exact>) : Answer
+
     /** Written by the on-device language model from the cited items. */
     data class Generated(val text: String, val citations: List<MemoryItem>) : Answer
 }

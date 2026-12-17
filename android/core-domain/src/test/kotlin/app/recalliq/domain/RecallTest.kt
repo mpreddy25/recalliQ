@@ -62,6 +62,21 @@ class RecallTest {
         assertEquals("ac-bill", (ask("when does my AC warranty expire").answer as Answer.Exact).item.id)
     }
 
+    @Test fun severalMatchesAreListedNewestFirst() = runTest {
+        val (repo, ingest) = seededRepository()
+        suspend fun ticket(id: String, savedAt: String, pnr: String) = ingest(
+            RawItem(id, SourceKind.PDF, "content://$id", "application/pdf", savedAt),
+            OcrResult("SkyBharat\nPNR\n$pnr\nPune to Delhi\nFlight SB 310\nDate 2 Nov 2026\nDeparture 9:10 AM\nSeat 3A", emptyList()),
+        )
+        ticket("old", "2026-10-30", "QW7RTY")
+        ticket("new", "2026-12-14T09:30:00", "ZX9CVB")
+        val ask = AskQuestionUseCase(repo, embedder)
+        val answers = assertIs<Answer.Several>(ask("What's my flight PNR?").answer).answers
+        assertEquals(listOf("ZX9CVB" to "new", "SB4KRT" to "flight-pnr", "QW7RTY" to "old"), answers.map { it.value to it.item.id })
+        // A question that names one trip still gets a single answer.
+        assertEquals("SB4KRT", assertIs<Answer.Exact>(ask("PNR for Hyderabad to Bengaluru").answer).value)
+    }
+
     @Test fun amountInWordsCorrectsMisreadRupeeSign() {
         assertEquals(120500L, RuleBasedFactExtractor.amountInWords("Rupees One Lakh Twenty Thousand Five Hundred Only"))
         val facts = RuleBasedFactExtractor()
