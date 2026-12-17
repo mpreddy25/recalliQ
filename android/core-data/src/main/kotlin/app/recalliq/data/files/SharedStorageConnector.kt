@@ -31,6 +31,8 @@ class SharedStorageConnector(private val context: Context) : SourceConnector {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) Environment.isExternalStorageManager()
         else context.checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
 
+    fun exists(uri: String): Boolean = Uri.parse(uri).path?.let { File(it).exists() } ?: false
+
     override fun newItems(sinceMillis: Long): Flow<RawItem> = flow {
         @Suppress("DEPRECATION") // MediaStore hides documents; all-files access is what this source is for.
         val root = Environment.getExternalStorageDirectory()

@@ -37,12 +37,15 @@ data class MemoryEntity(
 @Entity(tableName = "scanned_file")
 data class ScannedFile(@PrimaryKey val uri: String, val itemId: String, val indexed: Boolean)
 
+data class ScannedCounts(val checked: Int, val withText: Int)
+
 @Dao
 interface ScannedFileDao {
     @Upsert suspend fun upsert(file: ScannedFile)
     @Query("SELECT * FROM scanned_file") suspend fun all(): List<ScannedFile>
     @Query("DELETE FROM scanned_file WHERE uri = :uri") suspend fun delete(uri: String)
-    @Query("SELECT COUNT(*) FROM scanned_file WHERE indexed = 1") fun observeIndexedCount(): Flow<Int>
+    @Query("SELECT COUNT(*) AS checked, COALESCE(SUM(indexed), 0) AS withText FROM scanned_file")
+    fun observeCounts(): Flow<ScannedCounts>
 }
 
 /** Columns a search needs. Word boxes are left out: they are big and only the item screen draws them. */

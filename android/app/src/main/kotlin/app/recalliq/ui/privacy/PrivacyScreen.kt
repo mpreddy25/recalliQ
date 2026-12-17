@@ -93,6 +93,10 @@ class PrivacyViewModel @Inject constructor(
 ) : ViewModel() {
     val fileIndex: StateFlow<FileIndexer.Status> = files.status.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), FileIndexer.Status())
 
+    init {
+        if (files.isEnabled) IndexFilesWorker.start(context)
+    }
+
     private val catalog = ModelCatalog.forTier(profile.tier)
 
     /** Catalog models this phone can run. A null download state means the model is installed. */
@@ -235,7 +239,13 @@ private fun ModelDownloads(vm: PrivacyViewModel) {
 private fun FileIndexing(vm: PrivacyViewModel) {
     val s by vm.fileIndex.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val startIfAllowed = { if (vm.hasFileAccess()) vm.setFileIndexing(true) }
+    // Only for the progress notification; indexing works without it.
+    val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    val start = {
+        vm.setFileIndexing(true)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+    val startIfAllowed = { if (vm.hasFileAccess()) start() }
     val settings = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { startIfAllowed() }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { startIfAllowed() }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -245,7 +255,7 @@ private fun FileIndexing(vm: PrivacyViewModel) {
             onCheckedChange = { on ->
                 when {
                     !on -> vm.setFileIndexing(false)
-                    vm.hasFileAccess() -> vm.setFileIndexing(true)
+                    vm.hasFileAccess() -> start()
                     Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> settings.launch(
                         Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.fromParts("package", context.packageName, null)),
                     )
@@ -260,10 +270,23 @@ private fun FileIndexing(vm: PrivacyViewModel) {
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     if (s.enabled && !vm.hasFileAccess()) Text("File access was turned off in Android settings.", color = Danger)
-    if (s.enabled || s.indexed > 0) {
-        Line("Progress", "${s.indexed} files indexed, ${s.pending} pending")
-        val lastRun = if (s.lastRunMillis == 0L) "–" else DateUtils.getRelativeTimeSpanString(s.lastRunMillis).toString()
+    if (s.enabled || s.checked > 0) {
+        Line("Files checked", "%,d of %,d".format(s.checked, s.checked + s.pending))
+        Line("With text you can search", "%,d".format(s.withText))
+        val lastRun = if (s.lastRunMillis == 0L) "–" else DateUtils.formatDateTime(
+            context, s.lastRunMillis, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_MONTH,
+        )
         Line("Last run", if (s.running) "Running now" else lastRun)
+    }
+    if (s.enabled) {
+        Text(
+            "On Xiaomi and some other phones, set Battery saver to No restrictions and allow Autostart so indexing continues in the background.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        TextButton(onClick = {
+            context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
+        }) { Text("Open app settings") }
     }
 }
 

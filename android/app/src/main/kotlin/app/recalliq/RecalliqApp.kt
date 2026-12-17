@@ -3,7 +3,9 @@ package app.recalliq
 import android.app.Application
 import app.recalliq.ai.LiteRtLmAnswerEngine
 import app.recalliq.ai.ModelStore
+import app.recalliq.data.files.FileIndexer
 import app.recalliq.data.seed.SampleSeeder
+import app.recalliq.index.IndexFilesWorker
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -16,12 +18,17 @@ class RecalliqApp : Application() {
     @Inject lateinit var seeder: SampleSeeder
     @Inject lateinit var answerEngine: LiteRtLmAnswerEngine
     @Inject lateinit var models: ModelStore
+    @Inject lateinit var fileIndexer: FileIndexer
 
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     override fun onCreate() {
         super.onCreate()
-        appScope.launch { seeder.seedIfEmpty() }
+        appScope.launch {
+            seeder.seedIfEmpty()
+            // Carry on after the app was closed, and pick up files saved since.
+            if (fileIndexer.isEnabled) IndexFilesWorker.start(this@RecalliqApp)
+        }
     }
 
     override fun onTrimMemory(level: Int) {
