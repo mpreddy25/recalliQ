@@ -90,7 +90,7 @@ class PrivacyViewModel @Inject constructor(
                 loaded != null -> "${active.name}, loaded on $loaded"
                 else -> "${active.name}, loads on demand (${slm.backend ?: "no working backend"})"
             },
-            device = "${profile.tier.label} · ${formatBytes(profile.totalRamBytes)} RAM · Android API ${profile.sdkInt}",
+            device = "${profile.tier.label} · ${"%.1f".format(profile.totalRamBytes / (1024.0 * 1024 * 1024))} GB RAM · Android ${profile.release}",
             canImport = profile.tier != DeviceTier.LITE,
             bench = stats,
         )
@@ -119,7 +119,7 @@ fun PrivacyScreen(vm: PrivacyViewModel = hiltViewModel()) {
             Line("Items indexed", s.itemCount.toString())
             Line("Text reading", "ML Kit, bundled model")
             Line("Search", "${s.embedder} + keyword coverage")
-            Line("This phone", s.device)
+            Line("Device tier", s.device)
             Line("Language model", s.model)
             if (s.canImport) {
                 Button(onClick = { picker.launch(arrayOf("application/octet-stream", "*/*")) }) { Text("Import model file (.litertlm)") }

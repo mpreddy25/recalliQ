@@ -8,18 +8,18 @@ import app.recalliq.domain.port.LlmBackend
 /** What this phone can run. Picked once at startup; see docs/ARCHITECTURE.md §5.3. */
 enum class DeviceTier(val label: String) {
     /** Fast path only: facts, hybrid search, extractive answers. */
-    LITE("Lite: search and exact answers"),
+    LITE("Lite (search only)"),
     /** Small model (Gemma 3 1B class) on GPU or CPU. */
-    STANDARD("Standard: small on-device model"),
+    STANDARD("Standard (small AI model)"),
     /** Larger model (Gemma 4 E2B class) allowed; NPU tried first. */
-    PLUS("Plus: larger on-device model"),
+    PLUS("Plus (larger AI model)"),
 }
 
 data class DeviceProfile(
     val tier: DeviceTier,
     val totalRamBytes: Long,
     val is64Bit: Boolean,
-    val sdkInt: Int,
+    val release: String,
     val soc: String,
 ) {
     /** Largest model file this phone should load. Roughly half the RAM is kept for Android and other apps. */
@@ -54,7 +54,7 @@ data class DeviceProfile(
                 else -> DeviceTier.LITE
             }
             val soc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) "${Build.SOC_MANUFACTURER} ${Build.SOC_MODEL}" else Build.HARDWARE
-            return DeviceProfile(tier, mem.totalMem, is64, Build.VERSION.SDK_INT, soc)
+            return DeviceProfile(tier, mem.totalMem, is64, Build.VERSION.RELEASE, soc)
         }
     }
 }
