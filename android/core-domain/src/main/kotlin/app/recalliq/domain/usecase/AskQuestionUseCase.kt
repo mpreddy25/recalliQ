@@ -9,6 +9,7 @@ import app.recalliq.domain.port.Embedder
 import app.recalliq.domain.port.LlmBackend
 import app.recalliq.domain.port.MemoryRepository
 import app.recalliq.domain.search.HybridRanker
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.fold
 
 /**
@@ -34,7 +35,13 @@ class AskQuestionUseCase(
             return AskResult(fast, hits, nowMs() - started, AnswerEngineKind.FAST_PATH)
         }
         val context = hits.take(MAX_CONTEXT_ITEMS).map { it.item }
-        val text = slm.answer(question, context).fold(StringBuilder()) { sb, token -> sb.append(token) }.toString().trim()
+        val text = try {
+            slm.answer(question, context).fold(StringBuilder()) { sb, token -> sb.append(token) }.toString().trim()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            "" // A model that fails mid-answer must not take the app down; the fast path still has the closest match.
+        }
         val answer = if (text.isEmpty()) fast else Answer.Generated(text, context)
         val engine = when (slm.backend) {
             LlmBackend.NPU -> AnswerEngineKind.SLM_NPU

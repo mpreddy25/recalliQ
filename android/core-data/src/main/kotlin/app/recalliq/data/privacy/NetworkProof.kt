@@ -1,29 +1,18 @@
 package app.recalliq.data.privacy
 
-import android.Manifest
-import android.content.Context
-import android.content.pm.PackageManager
 import android.net.TrafficStats
 import android.os.Process
 
 /**
- * Two independent proofs that nothing leaves the phone:
- * 1. The app does not hold the INTERNET permission, so Android blocks every socket it could open.
- * 2. The kernel's per-app byte counters for our UID, measured since launch.
+ * The kernel's byte counters for this app since it started. Both stay at 0 unless the user
+ * downloads a model. A download also sends a little: the request and TCP acknowledgements.
  */
-class NetworkProof(private val context: Context) {
+class NetworkProof {
     private val uid = Process.myUid()
-    private val baseline = bytesNow()
+    private val sentBefore = TrafficStats.getUidTxBytes(uid)
+    private val receivedBefore = TrafficStats.getUidRxBytes(uid)
 
-    val hasInternetPermission: Boolean
-        get() = context.checkSelfPermission(Manifest.permission.INTERNET) == PackageManager.PERMISSION_GRANTED
-
-    /** Bytes sent and received by this app since it started. Expected: 0. */
-    fun bytesSinceLaunch(): Long = (bytesNow() - baseline).coerceAtLeast(0)
-
-    private fun bytesNow(): Long {
-        val tx = TrafficStats.getUidTxBytes(uid)
-        val rx = TrafficStats.getUidRxBytes(uid)
-        return if (tx == TrafficStats.UNSUPPORTED.toLong() || rx == TrafficStats.UNSUPPORTED.toLong()) 0 else tx + rx
-    }
+    // Unsupported counters read -1 both times, which gives 0.
+    fun sentSinceLaunch(): Long = (TrafficStats.getUidTxBytes(uid) - sentBefore).coerceAtLeast(0)
+    fun receivedSinceLaunch(): Long = (TrafficStats.getUidRxBytes(uid) - receivedBefore).coerceAtLeast(0)
 }

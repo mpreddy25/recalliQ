@@ -1,10 +1,10 @@
 # CLAUDE.md: ReCalliQ
 
 ## What it is
-ReCalliQ is a private, 100% offline memory app for Android phones. It does semantic search and Q&A over screenshots, photos, receipts, PDFs, SMS and notes. Users ask in plain language or by voice and get the answer plus the source file, even in Airplane Mode.
+ReCalliQ is a private, on-device memory app for Android phones. It does semantic search and Q&A over screenshots, photos, receipts, PDFs, SMS and notes. Users ask in plain language or by voice and get the answer plus the source file, even in Airplane Mode.
 
 ## Non-negotiables
-- **Offline by construction:** no `INTERNET` permission. Never add cloud APIs or network SDKs. Models arrive via the import picker, adb, or (later) Play Asset Delivery.
+- **Works fully in Airplane Mode; the user's data never leaves the phone.** OCR, indexing, search and answers must never need the network. The internet is used only for downloads the user starts: AI models now (`ModelDownloadWorker`), app updates later. Never add cloud APIs, analytics or network SDKs. Keep `network_security_config.xml` limited to the download host, and keep ML Kit's usage reporting removed in the manifest.
 - **Any recent Android phone:** minSdk 29, tuned for Android 14–17. No brand- or chip-specific code paths outside the backend ladder. Features scale by `DeviceTier` (Lite < 6 GB, Standard 6–8 GB, Plus ≥ 8 GB).
 - **Efficient:** heavy work in short WorkManager batches with battery/thermal constraints; the language model loads on demand and unloads when idle; UI stays smooth on mid-range phones.
 

@@ -10,11 +10,14 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
- * Model files live in app-private storage. They arrive through the "Import model file" picker
- * (or adb push into files/models/), never from the network: the app has no INTERNET permission.
+ * Model files live in app-private storage. They arrive through an in-app download the user starts
+ * (ModelDownloadWorker), the "Import model file" picker, or adb push into files/models/.
  */
 class ModelStore(private val context: Context, private val profile: DeviceProfile) {
     private val dir = File(context.filesDir, "models").apply { mkdirs() }
+    private val _files = MutableStateFlow(all())
+    /** Every installed model. */
+    val files: StateFlow<List<File>> = _files
     private val _active = MutableStateFlow(pick())
     /** The model the answer engine should load, or null if none fits this phone. */
     val active: StateFlow<File?> = _active
@@ -35,8 +38,21 @@ class ModelStore(private val context: Context, private val profile: DeviceProfil
             tmp.delete()
             return@withContext "Import failed: ${copied.exceptionOrNull()?.message}"
         }
-        _active.value = pick()
+        refresh()
         if (_active.value == null) "Saved, but this phone has too little memory for that model. Try a smaller one." else null
+    }
+
+    fun isInstalled(model: CatalogModel) = File(dir, model.fileName).length() == model.sizeBytes
+
+    /** Where a download is written until it is complete and verified. */
+    fun partFile(model: CatalogModel) = File(dir, "${model.fileName}.download.part")
+
+    /** Turns a verified download into an installed model. */
+    fun install(model: CatalogModel): Boolean = partFile(model).renameTo(File(dir, model.fileName)).also { refresh() }
+
+    private fun refresh() {
+        _files.value = all()
+        _active.value = pick()
     }
 
     /** Largest model that fits the device tier: better answers when the phone can afford them. */

@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  ReCalliQ is offline by construction: this manifest does NOT request INTERNET, and the
-  tools:node="remove" lines strip it (and network-state access) if any library tries to merge
-  it in. Check the built APK with:  aapt dump permissions app-release.apk
+  The internet is used only for model downloads the user starts (ModelDownloadWorker). Reading,
+  indexing, search and answers never touch the network. network_security_config.xml limits the
+  whole app to the model host.
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
-    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" tools:node="remove" />
 
     <!-- Optional "Index all files on this phone" switch, off by default. Android 11+ uses the first, older phones the second. -->
@@ -22,6 +22,7 @@
         android:fullBackupContent="false"
         android:icon="@drawable/ic_launcher"
         android:label="@string/app_name"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:requestLegacyExternalStorage="true"
         android:supportsRtl="true"
         android:theme="@style/Theme.ReCalliQ"
@@ -30,6 +31,11 @@
         <!-- Optional GPU libraries for the on-device model. Phones without them fall back to CPU. -->
         <uses-native-library android:name="libvndksupport.so" android:required="false" />
         <uses-native-library android:name="libOpenCL.so" android:required="false" />
+
+        <!-- ML Kit's usage reporting to Google. Without this entry it has no uploader and drops its events. -->
+        <service
+            android:name="com.google.android.datatransport.runtime.backends.TransportBackendDiscovery"
+            tools:node="remove" />
 
         <activity
             android:name=".MainActivity"

@@ -8,7 +8,7 @@ Design and phased plan: [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md).
 |---|---|---|
 | `:core-domain` | Models, ports (interfaces), use cases, fact extractor, ranker, fast-path answerer, privacy filter | No, pure Kotlin |
 | `:core-data` | Room on SQLCipher (FTS5 + int8 vectors), Keystore key, ML Kit OCR, image decoding, sample seeder | Yes |
-| `:app` | Compose UI (Ask, Library, Item, Privacy & Performance), Hilt wiring, device tiers, LiteRT-LM answer engine, manifest with no `INTERNET` | Yes |
+| `:app` | Compose UI (Ask, Library, Item, Privacy & Performance), Hilt wiring, device tiers, LiteRT-LM answer engine, in-app model download, file indexing worker | Yes |
 
 `:app` → `:core-data` → `:core-domain`. The domain never imports Android, ML Kit or Room.
 
@@ -21,23 +21,28 @@ Design and phased plan: [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md).
 ```
 ./gradlew :core-domain:test        # JVM tests: recall questions, privacy and engine rules
 ./gradlew :app:assembleDebug
-aapt dump permissions app/build/outputs/apk/debug/app-debug.apk   # no android.permission.INTERNET
+aapt dump permissions app/build/outputs/apk/debug/app-debug.apk   # INTERNET is for model downloads only
 ```
 
 ## On-device language model (optional)
 
 The app picks a tier from the phone's RAM (Privacy tab shows it):
 
-| Tier | RAM | Model to import |
+| Tier | RAM | Models offered |
 |---|---|---|
 | Lite | < 6 GB | none, fast path only |
-| Standard | 6–8 GB | Gemma 3 1B int4 `.litertlm` (~0.7 GB) |
-| Plus | ≥ 8 GB | Gemma 4 E2B `.litertlm` (~2.6 GB), or the 1B model |
+| Standard | 6–8 GB | Qwen3 0.6B (~0.6 GB) |
+| Plus | ≥ 8 GB | Gemma 4 E2B (~2.5 GB) or Qwen3 0.6B |
 
-Download a `.litertlm` file on your computer (Hugging Face `litert-community`), copy it to the phone, then **Privacy → Import model file**. Or:
-
-```
-adb push gemma3-1b-it-int4.litertlm /sdcard/Download/
-```
+Tap **Download** next to a model in the **Privacy** tab. It uses Wi-Fi unless you allow mobile data, resumes if interrupted, and is verified before use. You can also import your own `.litertlm` file there.
 
 The engine tries NPU → GPU → CPU, remembers a backend that fails, and unloads the model after 60 s idle.
+
+`ModelOnDeviceTest` downloads the small model on a connected phone and checks an answer. Don't use `connectedAndroidTest`: it uninstalls the app and its data afterwards.
+
+```
+./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb shell am instrument -w app.recalliq.test/androidx.test.runner.AndroidJUnitRunner
+```

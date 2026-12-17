@@ -32,7 +32,6 @@ data class AskUiState(
     val result: AskResult? = null,
     val status: String? = null,
     val bytesSent: Long = 0,
-    val hasInternetPermission: Boolean = false,
 )
 
 @HiltViewModel
@@ -45,14 +44,14 @@ class AskViewModel @Inject constructor(
     private val proof: NetworkProof,
 ) : ViewModel() {
 
-    private val _state = MutableStateFlow(AskUiState(hasInternetPermission = proof.hasInternetPermission))
+    private val _state = MutableStateFlow(AskUiState())
     val state: StateFlow<AskUiState> = _state
 
     init {
         // Cheap: two kernel counters once a second, only while this screen's ViewModel is alive.
         viewModelScope.launch {
             while (true) {
-                _state.update { it.copy(bytesSent = proof.bytesSinceLaunch()) }
+                _state.update { it.copy(bytesSent = proof.sentSinceLaunch()) }
                 delay(1_000)
             }
         }

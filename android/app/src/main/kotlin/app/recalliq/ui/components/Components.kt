@@ -16,23 +16,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.recalliq.domain.model.ItemKind
 import app.recalliq.domain.model.MemoryItem
-import app.recalliq.ui.theme.Danger
 import app.recalliq.ui.theme.Ok
 
-/** "0 B sent · offline" pill shown on the Ask screen. */
+/** "Works offline · 0 B sent" pill shown on the Ask screen. */
 @Composable
-fun PrivacyBadge(bytesSent: Long, hasInternetPermission: Boolean, modifier: Modifier = Modifier) {
-    val clean = bytesSent == 0L && !hasInternetPermission
+fun PrivacyBadge(bytesSent: Long, modifier: Modifier = Modifier) {
     Row(
         modifier
             .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(50))
             .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Spacer(Modifier.size(8.dp).background(if (clean) Ok else Danger, CircleShape))
+        Spacer(Modifier.size(8.dp).background(Ok, CircleShape))
         Spacer(Modifier.width(8.dp))
         Text(
-            "${formatBytes(bytesSent)} sent · ${if (hasInternetPermission) "network allowed" else "offline by design"}",
+            "Works offline · ${formatBytes(bytesSent)} sent",
             style = MaterialTheme.typography.labelMedium,
         )
     }

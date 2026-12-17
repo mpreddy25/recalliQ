@@ -1,6 +1,6 @@
 # ReCalliQ: private, offline memory for your phone
 
-ReCalliQ reads your screenshots, photos, receipts, PDFs and messages **on the device** and answers plain-language questions ("When does my AC warranty end?", "What was my flight PNR?") with the exact source. It has no `INTERNET` permission, so nothing can leave the phone.
+ReCalliQ reads your screenshots, photos, receipts, PDFs and messages **on the device** and answers plain-language questions ("When does my AC warranty end?", "What was my flight PNR?") with the exact source. Everything works in Airplane Mode and your data never leaves the phone. The internet is used only to download AI models, when you ask for it.
 
 - **Phones:** Android 10+ (API 29), tuned for Android 14–17. Features scale with RAM: every phone gets OCR, search and exact answers; 6 GB+ phones add an on-device language model.
 - **Design and plan:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)

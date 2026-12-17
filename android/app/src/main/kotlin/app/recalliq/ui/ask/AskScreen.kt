@@ -69,7 +69,7 @@ fun AskScreen(onOpenItem: (id: String, highlight: String?) -> Unit, vm: AskViewM
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("ReCalliQ", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Teal)
             Spacer(Modifier.weight(1f))
-            PrivacyBadge(state.bytesSent, state.hasInternetPermission)
+            PrivacyBadge(state.bytesSent)
         }
         Text("Ask anything you saved. It never leaves this phone.", color = MaterialTheme.colorScheme.onSurfaceVariant)
 

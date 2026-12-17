@@ -19,11 +19,17 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -35,9 +41,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.recalliq.BenchmarkRecorder
+import app.recalliq.ai.CatalogModel
 import app.recalliq.ai.DeviceProfile
 import app.recalliq.ai.DeviceTier
 import app.recalliq.ai.LiteRtLmAnswerEngine
+import app.recalliq.ai.ModelCatalog
+import app.recalliq.ai.ModelDownloadWorker
 import app.recalliq.ai.ModelStore
 import app.recalliq.data.files.FileIndexer
 import app.recalliq.data.privacy.NetworkProof
@@ -60,8 +69,8 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 data class PrivacyUiState(
-    val hasInternetPermission: Boolean = false,
     val bytesSent: Long = 0,
+    val bytesReceived: Long = 0,
     val itemCount: Int = 0,
     val embedder: String = "",
     val model: String = "",
@@ -84,6 +93,18 @@ class PrivacyViewModel @Inject constructor(
 ) : ViewModel() {
     val fileIndex: StateFlow<FileIndexer.Status> = files.status.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), FileIndexer.Status())
 
+    private val catalog = ModelCatalog.forTier(profile.tier)
+
+    /** Catalog models this phone can run. A null download state means the model is installed. */
+    val downloads: StateFlow<List<Pair<CatalogModel, ModelDownloadWorker.State?>>> =
+        combine(models.files, combine(catalog.map { ModelDownloadWorker.observe(context, it) }) { it.toList() }) { _, states ->
+            catalog.zip(states) { model, state -> model to state.takeUnless { models.isInstalled(model) } }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun download(model: CatalogModel, useMobileData: Boolean) = ModelDownloadWorker.start(context, model, useMobileData)
+
+    fun cancelDownload(model: CatalogModel) = ModelDownloadWorker.cancel(context, model)
+
     fun hasFileAccess() = files.hasAccess()
 
     fun setFileIndexing(on: Boolean) {
@@ -99,17 +120,17 @@ class PrivacyViewModel @Inject constructor(
         viewModelScope.launch { importMessage.value = models.import(uri) ?: "Model ready. It loads on the first question that needs it." }
     }
 
-    private val bytes = flow { while (true) { emit(proof.bytesSinceLaunch()); delay(1_000) } }
+    private val bytes = flow { while (true) { emit(proof.sentSinceLaunch() to proof.receivedSinceLaunch()); delay(1_000) } }
 
-    val state: StateFlow<PrivacyUiState> = combine(bytes, repository.observeCount(), bench.stats, slm.loaded, models.active) { b, itemCount, stats, loaded, active ->
+    val state: StateFlow<PrivacyUiState> = combine(bytes, repository.observeCount(), bench.stats, slm.loaded, models.active) { (sent, received), itemCount, stats, loaded, active ->
         PrivacyUiState(
-            hasInternetPermission = proof.hasInternetPermission,
-            bytesSent = b,
+            bytesSent = sent,
+            bytesReceived = received,
             itemCount = itemCount,
             embedder = embedder.name,
             model = when {
                 profile.tier == DeviceTier.LITE -> "Not used on this phone. Answers come from the fast path."
-                active == null -> "No model imported. Answers come from the fast path."
+                active == null -> "No model installed. Answers come from the fast path."
                 loaded != null -> "${active.name}, loaded on $loaded"
                 else -> "${active.name}, loads on demand (${slm.backend ?: "no working backend"})"
             },
@@ -132,8 +153,11 @@ fun PrivacyScreen(vm: PrivacyViewModel = hiltViewModel()) {
         Text("Privacy & Performance", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
 
         Section("Privacy") {
-            Line("Internet permission", if (s.hasInternetPermission) "Present" else "Not in the app", good = !s.hasInternetPermission)
-            Line("Data sent since launch", formatBytes(s.bytesSent), good = s.bytesSent == 0L)
+            Line("Works in Airplane Mode", "Yes. Search, text reading and answers run on the phone", good = true)
+            Line("Internet used for", "Model downloads you start")
+            Line("Your data uploaded", "Never", good = true)
+            Line("Downloaded since launch", formatBytes(s.bytesReceived))
+            Line("Sent since launch", formatBytes(s.bytesSent) + if (s.bytesSent > 0) " (download requests only)" else "")
             Line("Storage", "Encrypted (SQLCipher, key in Android Keystore)", good = true)
             Line("Cloud backup", "Off", good = true)
             Line("OTP messages", "Never indexed", good = true)
@@ -146,7 +170,8 @@ fun PrivacyScreen(vm: PrivacyViewModel = hiltViewModel()) {
             Line("Device tier", s.device)
             Line("Language model", s.model)
             if (s.canImport) {
-                Button(onClick = { picker.launch(arrayOf("application/octet-stream", "*/*")) }) { Text("Import model file (.litertlm)") }
+                ModelDownloads(vm)
+                TextButton(onClick = { picker.launch(arrayOf("application/octet-stream", "*/*")) }) { Text("Import a model file instead (.litertlm)") }
                 importMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             }
         }
@@ -158,10 +183,50 @@ fun PrivacyScreen(vm: PrivacyViewModel = hiltViewModel()) {
             Line("Last engine", s.bench.lastEngine?.name?.lowercase()?.replace('_', ' ') ?: "–")
         }
         Text(
-            "Check it yourself: aapt dump permissions on the APK lists no INTERNET permission.",
+            "Check it yourself: turn on Airplane Mode and ask a question.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+    }
+}
+
+@Composable
+private fun ModelDownloads(vm: PrivacyViewModel) {
+    val rows by vm.downloads.collectAsStateWithLifecycle()
+    var useMobileData by rememberSaveable { mutableStateOf(false) }
+    rows.forEach { (model, state) ->
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(model.name, fontWeight = FontWeight.Medium)
+                val detail = when (state) {
+                    null -> "Installed · ${formatBytes(model.sizeBytes)}"
+                    ModelDownloadWorker.State.Idle -> formatBytes(model.sizeBytes)
+                    ModelDownloadWorker.State.Waiting -> "Waiting for the network"
+                    is ModelDownloadWorker.State.Running -> "${formatBytes(state.bytes)} of ${formatBytes(model.sizeBytes)}"
+                    is ModelDownloadWorker.State.Failed -> state.message
+                }
+                Text(
+                    detail,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (state is ModelDownloadWorker.State.Failed) Danger else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            when (state) {
+                null -> Unit
+                ModelDownloadWorker.State.Waiting, is ModelDownloadWorker.State.Running ->
+                    TextButton(onClick = { vm.cancelDownload(model) }) { Text("Cancel") }
+                else -> Button(onClick = { vm.download(model, useMobileData) }) { Text("Download") }
+            }
+        }
+        if (state is ModelDownloadWorker.State.Running) {
+            LinearProgressIndicator(progress = { state.bytes.toFloat() / model.sizeBytes }, modifier = Modifier.fillMaxWidth())
+        }
+    }
+    if (rows.any { it.second != null }) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(checked = useMobileData, onCheckedChange = { useMobileData = it })
+            Text("Use mobile data (off: Wi-Fi only)", style = MaterialTheme.typography.bodySmall)
+        }
     }
 }
 

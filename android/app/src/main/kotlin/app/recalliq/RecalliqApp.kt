@@ -2,6 +2,7 @@ package app.recalliq
 
 import android.app.Application
 import app.recalliq.ai.LiteRtLmAnswerEngine
+import app.recalliq.ai.ModelStore
 import app.recalliq.data.seed.SampleSeeder
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
@@ -14,6 +15,7 @@ import javax.inject.Inject
 class RecalliqApp : Application() {
     @Inject lateinit var seeder: SampleSeeder
     @Inject lateinit var answerEngine: LiteRtLmAnswerEngine
+    @Inject lateinit var models: ModelStore
 
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 

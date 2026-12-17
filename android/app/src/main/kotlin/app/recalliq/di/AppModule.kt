@@ -90,5 +90,5 @@ object AppModule {
         SampleSeeder(context, repository, ingest)
 
     @Provides @Singleton
-    fun networkProof(@ApplicationContext context: Context): NetworkProof = NetworkProof(context)
+    fun networkProof(): NetworkProof = NetworkProof()
 }

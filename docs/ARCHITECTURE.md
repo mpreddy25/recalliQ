@@ -15,18 +15,18 @@ The architecture below (§2–§11) is the full target. §12 is the build plan i
 | 2 | **Devices** | Capability tiers picked at runtime (§5.3): every phone gets OCR, search and exact answers; phones with ≥ 6 GB RAM also get the language model on GPU or CPU | NPU builds (Qualcomm, MediaTek, Tensor) behind the same `AnswerEngine` where LiteRT-LM publishes them |
 | 3 | **Sources** | MediaStore screenshots and photos, PDFs (text layer, OCR fallback), Share-to-ReCalliQ, CameraX scan, SMS (UPI, bills, travel; **OTPs dropped**) | Office/EML/VCF parsers, NotificationListener chats, Contacts, Calendar, Quick Settings tile, widget |
 | 4 | **Screens** | Ask, Answer (source highlight), Library, Privacy & Performance, plus local warranty and bill reminders | Smart collections, vault, settings, onboarding |
-| 5 | **Works out of the box** | APK bundles ML Kit OCR, the fact extractor, FTS5 and a small built-in embedder, so search and exact answers work on first launch. A one-tap **"Import model file"** picker adds the language model (and EmbeddingGemma); without it, answers fall back to the fast path | Play Asset Delivery packs |
+| 5 | **Works out of the box** | APK bundles ML Kit OCR, the fact extractor, FTS5 and a small built-in embedder, so search and exact answers work on first launch. An in-app **Download** button (or the "Import a model file" picker) adds the language model (and EmbeddingGemma); without it, answers fall back to the fast path | Play Asset Delivery packs |
 | 6 | **Vector math** | Plain Kotlin int8 cosine (thousands of chunks in under 15 ms). **No JNI/NDK** of our own | NEON kernel only if profiling shows a bottleneck |
 
 ---
 
 ## 1. What ReCalliQ is, in one line
 
-A private memory for your whole phone. It reads your screenshots, photos, SMS, chats, PDFs and documents **on the device**, and answers plain-language or voice questions ("When does my AC warranty end?", "How much did I spend at Lakshmi Kirana in November?") with the exact source, **with no internet at all**.
+A private memory for your whole phone. It reads your screenshots, photos, SMS, chats, PDFs and documents **on the device**, and answers plain-language or voice questions ("When does my AC warranty end?", "How much did I spend at Lakshmi Kirana in November?") with the exact source, **even in Airplane Mode**.
 
 ### Design goals, in priority order
 
-1. **Offline and private by construction.** The release APK does not declare the `INTERNET` permission, so it cannot send data even if a bug tried to.
+1. **Works fully in Airplane Mode; your data never leaves the phone.** The internet is used only for downloads the user starts (§7.1).
 2. **Efficient on ordinary phones.** Battery, heat, CPU/GPU, memory and frame rate matter on a 6 GB mid-ranger as much as on a flagship. Every choice below is weighed against that.
 3. **Correct answers with proof.** Every answer shows its source, and the app says "not found" rather than guessing.
 4. **Replaceable engines.** OCR, embeddings, the language model and the store sit behind interfaces, so each one can be swapped without touching the UI.
@@ -344,14 +344,15 @@ Every source is a separate `SourceConnector`, can be switched off on its own, an
 
 ## 7. Permissions and privacy
 
-### 7.1 No internet permission
+### 7.1 Internet only for downloads the user starts
 
-The release manifest **does not request `android.permission.INTERNET`**. Android then blocks every socket the app could open. This is stronger proof than a traffic meter, and anyone can check it with `aapt dump permissions`.
+Reading, indexing, search and answers never use the network, so everything except downloads works in Airplane Mode. Three things keep it that way:
 
-How models get onto the phone without internet (the app works without them, see §0 item 5):
+- `ModelDownloadWorker` is the only network code. It runs when the user taps Download, over Wi-Fi unless they allow mobile data, resumes after a break, and checks size and SHA-256 before installing.
+- `network_security_config.xml` trusts only the model host (Hugging Face), so connections from any library to other servers fail.
+- ML Kit's usage reporting to Google is removed in the manifest.
 
-- Sideload build: a one-tap **Import model file** picker (Storage Access Framework) copies the `.litertlm` file into app storage. `adb push` works too. Until a model is imported, the app answers from the fast path.
-- A real store release: Play Asset Delivery install-time packs. The Play Store downloads them, not our app, so the app still has no internet permission.
+The Privacy screen shows bytes sent and received since launch. The catalog (`ModelCatalog`) lists only models that download without an account: Qwen3 0.6B for Standard and Gemma 4 E2B for Plus. The **Import a model file** picker and `adb push` still work. Without a model, the app answers from the fast path. In-app updates will follow the same rule.
 
 ### 7.2 Full permission list
 
@@ -366,7 +367,8 @@ How models get onto the phone without internet (the app works without them, see 
 | `POST_NOTIFICATIONS` | Warranty and due-date reminders, indexing progress | After the first reminder is found |
 | `FOREGROUND_SERVICE_DATA_SYNC` | First full scan only | When the user starts the scan |
 | `USE_BIOMETRIC` | App lock and the sensitive vault | Settings |
-| `MANAGE_EXTERNAL_STORAGE` | Optional "scan everything" in the sideload build | Advanced settings only |
+| `INTERNET`, `ACCESS_NETWORK_STATE` | Downloads the user starts | Never asked; granted at install |
+| `MANAGE_EXTERNAL_STORAGE` | Optional "Index all files on this phone" in the sideload build | When the user turns on the switch in Privacy |
 
 Each request explains, in one sentence, what we read and that it never leaves the phone.
 
@@ -421,7 +423,7 @@ Entry points outside the app: **home screen widget** ("Ask ReCalliQ"), **Quick S
 Ranked by user value ÷ effort.
 
 1. **"Memory that reminds you."** Warranty expiry, bill due dates, flight check-in and insurance renewals found in receipts, SMS and PDFs become local reminders. *High value, low effort (the fact extractor already finds dates).*
-2. **Provably offline.** No `INTERNET` permission, plus the live 0-byte meter.
+2. **Provably on-device.** Turn on Airplane Mode and ask; plus live sent and received meters.
 3. **Spend insights from UPI and bank SMS.** "How much did I spend on food in November?" answered from SMS and receipts, with a small monthly chart.
 4. **Hindi and Hinglish.** Ask "mera AC warranty kab khatam hoga?" and get the answer. EmbeddingGemma is multilingual and ML Kit reads Devanagari.
 5. **Sensitive vault and auto-masking.** Aadhaar, PAN and card numbers detected and hidden behind biometrics.
@@ -440,7 +442,7 @@ Stretch: Telugu/Tamil OCR via PaddleOCR, Gemma 4 multimodal "ask about this phot
 ```
 recalliQ/
   android/                 # native app (Gradle)
-    app/                   #   :app          Compose UI, Hilt, manifest (no INTERNET)
+    app/                   #   :app          Compose UI, Hilt, manifest
     core-domain/           #   :core-domain  pure Kotlin: model, ports, use cases, fact extractor, ranker
     core-data/             #   :core-data    Room + SQLCipher, ML Kit OCR, connectors
   prototype-web/           # earlier web prototype, kept for reference (same recall questions)
@@ -458,7 +460,7 @@ The web prototype's engine seams map one to one onto the Kotlin code:
 | `ai/extractor.js` | `RuleBasedFactExtractor` (ported, same tests) |
 | `ai/fieldAnswerer.js` | `FastPathAnswerer` |
 | `voice/localVoice.js` | Android on-device `SpeechRecognizer` |
-| `privacy/trafficMeter.js` | No `INTERNET` permission + `TrafficStats` meter |
+| `privacy/trafficMeter.js` | `TrafficStats` meter + Airplane Mode check |
 | `tests/recall.test.mjs` | `RecallTest` on the JVM, same questions |
 
 ## 12. Phased plan
@@ -472,7 +474,7 @@ Each phase ends with a working APK and passing JVM tests. No dates; move to the 
 | **3. Ingestion** | MediaStore screenshots/photos with WorkManager + thermal guard, PDF text layer + OCR fallback, Share-to-ReCalliQ, CameraX scan, SMS connector (OTP filter) | New screenshot is searchable within one WorkManager run; no duplicates after a killed job |
 | **4. Better retrieval** | EmbeddingGemma (imported), hybrid FTS5 + vector fusion end to end, Answer source-box highlight, Library filters | Recall test ≥ current score with the real embedder; p95 query < 300 ms on fast path |
 | **5. Reminders, voice, polish** | Warranty and bill reminders, on-device `SpeechRecognizer`, onboarding, settings (forget source, delete all), Baseline Profile | Cold start < 1 s on a mid-range phone; reminders fire offline |
-| **6. Release** | Play Asset Delivery model packs, Play-safe SMS path, signed release build, store listing | Play pre-launch report clean; `aapt dump permissions` shows no `INTERNET` |
+| **6. Release** | Play Asset Delivery model packs, Play-safe SMS path, signed release build, store listing | Play pre-launch report clean; all features except downloads pass in Airplane Mode |
 
 ## 13. Risks
 
