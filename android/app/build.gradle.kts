@@ -9,15 +9,15 @@ plugins {
 }
 
 android {
-    namespace = "com.edgemind.recalliq"
+    namespace = "app.recalliq"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.edgemind.recalliq"
+        applicationId = "app.recalliq"
         minSdk = 29
         targetSdk = 36
         versionCode = 2
-        versionName = "0.2.0-round2"
+        versionName = "0.3.0"
     }
 
     buildTypes {
@@ -25,7 +25,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Hackathon builds are signed with the debug key so judges can sideload them.
+            // Sideload builds use the debug key until a release keystore is set up (phase 6).
             signingConfig = signingConfigs.getByName("debug")
         }
     }
@@ -59,6 +59,7 @@ dependencies {
     ksp(libs.hilt.compiler)
     implementation(libs.hilt.navigation.compose)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.litertlm.android)
 
     testImplementation(libs.junit)
 }

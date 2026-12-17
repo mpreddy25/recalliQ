@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "ReCalliQ Round 1 prototype: private, offline phone memory",
+  "description": "ReCalliQ web prototype: private, offline phone memory",
   "scripts": {
     "start": "node tools/serve.mjs",
     "phone": "node tools/serve.mjs --lan",

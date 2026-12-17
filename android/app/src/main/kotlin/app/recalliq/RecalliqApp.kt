@@ -1,0 +1,30 @@
+package app.recalliq
+
+import android.app.Application
+import app.recalliq.ai.LiteRtLmAnswerEngine
+import app.recalliq.data.seed.SampleSeeder
+import dagger.hilt.android.HiltAndroidApp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+@HiltAndroidApp
+class RecalliqApp : Application() {
+    @Inject lateinit var seeder: SampleSeeder
+    @Inject lateinit var answerEngine: LiteRtLmAnswerEngine
+
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    override fun onCreate() {
+        super.onCreate()
+        appScope.launch { seeder.seedIfEmpty() }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        // Any trim signal means Android wants memory back; the model is the biggest thing we hold.
+        answerEngine.onTrimMemory()
+    }
+}

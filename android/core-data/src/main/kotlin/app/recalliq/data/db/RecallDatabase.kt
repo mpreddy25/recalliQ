@@ -1,0 +1,78 @@
+package app.recalliq.data.db
+
+import androidx.room.Dao
+import androidx.room.Database
+import androidx.room.Entity
+import androidx.room.Index
+import androidx.room.PrimaryKey
+import androidx.room.Query
+import androidx.room.RawQuery
+import androidx.room.RoomDatabase
+import androidx.room.Upsert
+import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.sqlite.db.SupportSQLiteQuery
+import kotlinx.coroutines.flow.Flow
+
+/** One indexed item. Facts and word boxes are small JSON blobs; the vector is int8. */
+@Entity(tableName = "memory", indices = [Index("savedAt"), Index("kind")])
+data class MemoryEntity(
+    @PrimaryKey val id: String,
+    val source: String,
+    val savedAt: String,
+    val kind: String,
+    val title: String,
+    val text: String,
+    val factsJson: String,
+    val wordsJson: String,
+    val sourceUri: String?,
+    val vector: ByteArray,
+    val updatedAt: Long,
+) {
+    override fun equals(other: Any?) = other is MemoryEntity && other.id == id && other.updatedAt == updatedAt
+    override fun hashCode() = id.hashCode()
+}
+
+@Dao
+interface MemoryDao {
+    @Upsert suspend fun upsert(entity: MemoryEntity)
+    @Query("SELECT * FROM memory WHERE id = :id") suspend fun get(id: String): MemoryEntity?
+    @Query("SELECT * FROM memory ORDER BY savedAt DESC") fun observeAll(): Flow<List<MemoryEntity>>
+    @Query("SELECT * FROM memory") suspend fun all(): List<MemoryEntity>
+    @Query("SELECT * FROM memory ORDER BY savedAt DESC LIMIT :limit") suspend fun recent(limit: Int): List<MemoryEntity>
+    @Query("DELETE FROM memory WHERE id = :id") suspend fun delete(id: String)
+    @Query("SELECT COUNT(*) FROM memory") suspend fun count(): Int
+    @RawQuery suspend fun raw(query: SupportSQLiteQuery): List<MemoryEntity>
+}
+
+@Database(entities = [MemoryEntity::class], version = 1, exportSchema = false)
+abstract class RecallDatabase : RoomDatabase() {
+    abstract fun memoryDao(): MemoryDao
+
+    /**
+     * Full-text index (FTS5, BM25) kept in sync by triggers. Room does not model FTS5 tables,
+     * so they are created here and queried with @RawQuery.
+     */
+    object FtsCallback : RoomDatabase.Callback() {
+        override fun onCreate(db: SupportSQLiteDatabase) {
+            runCatching {
+                db.execSQL(
+                    "CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(" +
+                        "title, text, content='memory', content_rowid='rowid', tokenize='unicode61 remove_diacritics 2')",
+                )
+                db.execSQL(
+                    "CREATE TRIGGER IF NOT EXISTS memory_ai AFTER INSERT ON memory BEGIN " +
+                        "INSERT INTO memory_fts(rowid, title, text) VALUES (new.rowid, new.title, new.text); END",
+                )
+                db.execSQL(
+                    "CREATE TRIGGER IF NOT EXISTS memory_ad AFTER DELETE ON memory BEGIN " +
+                        "INSERT INTO memory_fts(memory_fts, rowid, title, text) VALUES ('delete', old.rowid, old.title, old.text); END",
+                )
+                db.execSQL(
+                    "CREATE TRIGGER IF NOT EXISTS memory_au AFTER UPDATE ON memory BEGIN " +
+                        "INSERT INTO memory_fts(memory_fts, rowid, title, text) VALUES ('delete', old.rowid, old.title, old.text); " +
+                        "INSERT INTO memory_fts(rowid, title, text) VALUES (new.rowid, new.title, new.text); END",
+                )
+            }
+        }
+    }
+}

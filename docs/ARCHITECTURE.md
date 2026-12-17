@@ -1,25 +1,24 @@
-# ReCalliQ: Round 2 Architecture (Native Android)
+# ReCalliQ: Architecture and Phased Plan (Native Android)
 
-> Status: **Approved Dec 16 with Round 2 scope cuts** (see §0). Sections 2–13 describe the full target; §0 says what Round 2 actually builds.
-> Target: iQOO 16 (Snapdragon 8 Elite Extreme Gen 6, 16 GB RAM, UFS 4.1, OriginOS 7)
-> Rounds: Prototype Dec 16–20, Top 15 Dec 22, Finale in Bengaluru Dec 26–27
+> A private, fully offline memory for your Android phone.
+> Targets: any phone on **Android 10+ (API 29)**, tuned for the last four releases (Android 14–17). Features scale with the phone's RAM and accelerators; nothing is tied to one brand or chip.
 
 ---
 
-## 0. Round 2 scope (approved Dec 16)
+## 0. Device support and phased plan at a glance
 
-The architecture below is the target for the finale. For the 5-day prototype round (Dec 16–20) we keep the same ports and principles, and cut scope:
+The architecture below (§2–§11) is the full target. §12 is the build plan in phases; each phase ships a usable APK.
 
-| # | Decision | Round 2 | Later (finale or after) |
+| # | Decision | Now | Later |
 |---|---|---|---|
 | 1 | **Modules** | 3 Gradle modules: `:app` (UI, DI, manifest), `:core-domain` (pure Kotlin ports, use cases, rules), `:core-data` (Room/SQLCipher, ML Kit, connectors). Same interfaces as §2.4 | Split into feature/ml modules only if build times demand it |
-| 2 | **Hardware target** | LiteRT-LM on **GPU with CPU fallback**, on our current Android phone | Qualcomm NPU backend enabled behind the same `AnswerEngine` once we have the iQOO 16 (Dec 26) |
-| 3 | **Sources** | MediaStore screenshots and photos, PDFs (text layer, OCR fallback), SMS (UPI, bills, travel; **OTPs dropped**), CameraX scan, Share-to-ReCalliQ | Office/EML/VCF parsers, NotificationListener chats, Contacts, Calendar, Quick Settings tile, widget |
-| 4 | **Screens** | 4 polished screens: **Ask**, **Answer** (source highlight), **Library**, **Privacy & Benchmark dashboard**, plus local warranty and bill reminders | Smart collections, vault, settings polish, onboarding flow |
-| 5 | **Works out of the box** | APK bundles ML Kit OCR, the fact extractor, FTS5 and a small built-in embedder, so search and exact answers work on first launch. A one-tap **"Import model file"** picker adds the SLM (and EmbeddingGemma); without it, answers fall back to the fast path | Play Asset Delivery packs |
-| 6 | **Vector math** | Plain Kotlin int8 cosine (thousands of chunks in under 15 ms). **No JNI/NDK** | NEON kernel only if profiling shows a bottleneck |
+| 2 | **Devices** | Capability tiers picked at runtime (§5.3): every phone gets OCR, search and exact answers; phones with ≥ 6 GB RAM also get the language model on GPU or CPU | NPU builds (Qualcomm, MediaTek, Tensor) behind the same `AnswerEngine` where LiteRT-LM publishes them |
+| 3 | **Sources** | MediaStore screenshots and photos, PDFs (text layer, OCR fallback), Share-to-ReCalliQ, CameraX scan, SMS (UPI, bills, travel; **OTPs dropped**) | Office/EML/VCF parsers, NotificationListener chats, Contacts, Calendar, Quick Settings tile, widget |
+| 4 | **Screens** | Ask, Answer (source highlight), Library, Privacy & Performance, plus local warranty and bill reminders | Smart collections, vault, settings, onboarding |
+| 5 | **Works out of the box** | APK bundles ML Kit OCR, the fact extractor, FTS5 and a small built-in embedder, so search and exact answers work on first launch. A one-tap **"Import model file"** picker adds the language model (and EmbeddingGemma); without it, answers fall back to the fast path | Play Asset Delivery packs |
+| 6 | **Vector math** | Plain Kotlin int8 cosine (thousands of chunks in under 15 ms). **No JNI/NDK** of our own | NEON kernel only if profiling shows a bottleneck |
 
-**Rubric wording.** The on-phone part of judging (60 points) is split into a working solution on the iQOO 16 (30), use of AI and the phone (20), and HackTracker performance and integrity (10). Efficiency still matters for all three, but we should not claim "HackTracker is 60%" in the README or pitch.
+---
 
 ## 1. What ReCalliQ is, in one line
 
@@ -28,7 +27,7 @@ A private memory for your whole phone. It reads your screenshots, photos, SMS, c
 ### Design goals, in priority order
 
 1. **Offline and private by construction.** The release APK does not declare the `INTERNET` permission, so it cannot send data even if a bug tried to.
-2. **Efficient.** Battery, heat, CPU/GPU, memory and frame rate are measured on the iQOO 16 (HackTracker), and a smooth working app drives the rest of the on-phone score. Every choice below is weighed against that.
+2. **Efficient on ordinary phones.** Battery, heat, CPU/GPU, memory and frame rate matter on a 6 GB mid-ranger as much as on a flagship. Every choice below is weighed against that.
 3. **Correct answers with proof.** Every answer shows its source, and the app says "not found" rather than guessing.
 4. **Replaceable engines.** OCR, embeddings, the language model and the store sit behind interfaces, so each one can be swapped without touching the UI.
 
@@ -71,7 +70,7 @@ flowchart TB
     OCR[ML Kit Text Recognition v2]
     PDF[PdfRenderer / PdfBox-Android]
     EMB[EmbeddingGemma on LiteRT]
-    LLM[Gemma on LiteRT-LM<br/>NPU, then GPU, then CPU]
+    LLM[Gemma on LiteRT-LM<br/>NPU, GPU or CPU by device tier]
     ASR[Android on-device SpeechRecognizer]
     WM[WorkManager]
     KS[Android Keystore]
@@ -85,8 +84,6 @@ flowchart TB
 The arrows are compile-time dependencies. The domain defines the ports; the data and infrastructure layers implement them. Hilt wires the implementations in `:app`.
 
 ### 2.2 Gradle modules
-
-> **Round 2:** collapsed to `:app`, `:core-domain`, `:core-data` (see §0). The graph below is the finale target.
 
 ```mermaid
 flowchart LR
@@ -247,7 +244,7 @@ sequenceDiagram
   end
 ```
 
-The fast path (facts and search) answers most questions in under 200 ms without loading the language model at all. The model is loaded only for questions that need it, and unloaded after 60 s idle. That is the single biggest lever for the HackTracker score.
+The fast path (facts and search) answers most questions in under 200 ms without loading the language model at all. The model is loaded only for questions that need it, and unloaded after 60 s idle. That is the single biggest lever for battery and memory.
 
 ---
 
@@ -257,19 +254,19 @@ The fast path (facts and search) answers most questions in under 200 ms without 
 |---|---|---|---|
 | Language | **Kotlin 2.x**, coroutines, Flow | Official Android language, structured concurrency for background work | Java (verbose), Flutter (extra layer between us and NPU/ML SDKs) |
 | UI | **Jetpack Compose + Material 3**, dark first | Modern, fast to build, Baseline Profiles keep 120 fps scrolling | XML views |
-| Architecture | **MVI ViewModels + Clean Architecture modules** | Testable domain, engines swappable per module | Single module MVVM (fast now, painful at finale) |
+| Architecture | **MVI ViewModels + Clean Architecture modules** | Testable domain, engines swappable per module | Single module MVVM (fast now, painful later) |
 | DI | **Hilt** | Standard, compile-time checked, works with WorkManager | Koin (runtime errors), manual DI |
 | Navigation | **Navigation Compose (type-safe routes)** | Official, deep links for widget and share target | Voyager |
 | Database | **Room on SQLCipher** | Encrypted at rest, Room gives migrations and Flow queries | Plain SQLite (not encrypted), Realm (deprecated) |
 | Keyword search | **SQLite FTS5** (BM25) | Exact names, PNRs and numbers match perfectly, tiny cost | Vector-only search (misses exact tokens) |
-| Vector search | **Int8 vectors in Room BLOBs + brute-force cosine in plain Kotlin** (no JNI in Round 2) | Simplest, inside the same encrypted DB, 50k chunks × 256 dims scans in ~10–20 ms | ObjectBox 4 HNSW (fast at 1M+, but a second store to encrypt); sqlite-vec (extension loading into SQLCipher on Android is a build risk) |
-| Background work | **WorkManager** + `ContentObserver` | Battery and charging constraints, survives reboots | Always-on service (kills battery, fails HackTracker) |
+| Vector search | **Int8 vectors in Room BLOBs + brute-force cosine in plain Kotlin** (no JNI) | Simplest, inside the same encrypted DB, 50k chunks × 256 dims scans in ~10–20 ms | ObjectBox 4 HNSW (fast at 1M+, but a second store to encrypt); sqlite-vec (extension loading into SQLCipher on Android is a build risk) |
+| Background work | **WorkManager** + `ContentObserver` | Battery and charging constraints, survives reboots | Always-on service (drains battery) |
 | Encryption keys | **Android Keystore** (StrongBox when present) + **BiometricPrompt** | Key never leaves secure hardware | Key in SharedPreferences |
-| Camera | **CameraX** | Lifecycle aware, works on the 50 MP sensor | Camera2 directly |
+| Camera | **CameraX** | Lifecycle aware, works on every camera | Camera2 directly |
 | Images | **Coil 3** with downsampled thumbnails | Low memory, Compose native | Glide |
-| ML runtime | **LiteRT (TensorFlow Lite) + LiteRT-LM** | Google's on-device runtime with Qualcomm NPU, GPU and CPU backends; ships Gemma and EmbeddingGemma | ONNX Runtime + QNN EP, ExecuTorch, llama.cpp (all viable, see §5.4) |
-| Profiling | **Macrobenchmark, Perfetto, Android Studio Power Profiler, `dumpsys batterystats`** | Same signals HackTracker measures | — |
-| Tests | JUnit5, Turbine, Robolectric, Compose UI tests, a **recall test set** reused from Round 1 | Domain is pure Kotlin so most tests run on the JVM in seconds | — |
+| ML runtime | **LiteRT (TensorFlow Lite) + LiteRT-LM** | Google's on-device runtime with CPU, GPU and NPU backends on any arm64 phone; ships Gemma and EmbeddingGemma | ONNX Runtime + QNN EP, ExecuTorch, llama.cpp (all viable, see §5.4) |
+| Profiling | **Macrobenchmark, Perfetto, Android Studio Power Profiler, `dumpsys batterystats`** | Battery, heat, memory and jank | — |
+| Tests | JUnit5, Turbine, Robolectric, Compose UI tests, a **recall test set** shared with the web prototype | Domain is pure Kotlin so most tests run on the JVM in seconds | — |
 
 ---
 
@@ -285,56 +282,59 @@ All models run on the device. None are downloaded by the app at runtime (see §7
 | Text from PDFs | **PDF text layer** (PdfRenderer text APIs on newer Android, PdfBox-Android fallback), OCR per page only when a page has no text | 0 | CPU | Most PDFs already have text, so skip OCR and save battery |
 | What is in a photo | **ML Kit Image Labeling** (bundled) | ~6 MB | CPU | Lets "photo of my car's number plate" or "dog at the beach" match photos with little or no text |
 | Meaning of text (embeddings) | **EmbeddingGemma (~300M), int8, Matryoshka truncated to 256 dims** | < 200 MB | NPU or GPU via LiteRT | Best-in-class small multilingual embedder (100+ languages, so Hindi and Hinglish queries work), 2K token context, built for phones |
-| Answers in natural language | **Gemma 3 1B (int4) on the Hexagon NPU** for speed and battery, with **Gemma 4 E2B on the GPU** for harder questions | 0.66 GB / 2.6 GB | NPU / GPU / CPU fallback | See §5.3 |
+| Answers in natural language | **Gemma 3 1B (int4)** on 6 GB+ phones, **Gemma 4 E2B** on 8 GB+ phones for harder questions (tiers in §5.3) | 0.66 GB / 2.6 GB | NPU / GPU / CPU fallback | See §5.3 |
 | Voice in | **Android on-device `SpeechRecognizer`** (`createOnDeviceSpeechRecognizer`) | system | system | No extra model, English and Hindi packs available offline; whisper.cpp tiny as fallback |
 | Voice out (optional) | Android `TextToSpeech` with offline voices | system | system | Reads the answer aloud while driving or cooking |
-| Exact facts | **Our own rule-based extractor** (from Round 1) | 0 | CPU | Instant and exact for PNRs, amounts, UPI ids, dates, IFSC, expiry dates. A language model is slower and can mistype a digit |
+| Exact facts | **Our own rule-based extractor** (ported from the web prototype) | 0 | CPU | Instant and exact for PNRs, amounts, UPI ids, dates, IFSC, expiry dates. A language model is slower and can mistype a digit |
 
 ### 5.2 Embeddings: EmbeddingGemma
 
 - **Why not MiniLM?** all-MiniLM-L6 is tiny (22M) but English only and weaker on retrieval. Our users write and search in English, Hindi and Hinglish.
 - **Why truncate to 256 dims?** EmbeddingGemma is trained with Matryoshka learning, so 256 dims keeps most of the quality at a third of the storage and search cost. Stored as int8, 50,000 chunks take about 13 MB.
-- **Upgrade path:** EmbeddingGemma 2 is now in LiteRT-LM. It is larger, so we will benchmark it on the iQOO 16 and only switch if the recall gain is worth the battery.
+- **Upgrade path:** EmbeddingGemma 2 is now in LiteRT-LM. It is larger, so we will benchmark it on a mid-range and a flagship phone and only switch if the recall gain is worth the battery.
 - **Hybrid search** (BM25 + vectors, fused with Reciprocal Rank Fusion) is what makes this robust: vectors catch meaning ("cooling machine bill" finds "AC invoice"), BM25 catches exact tokens ("PNR X7K2LM").
 
-### 5.3 The language model (SLM) and the Snapdragon NPU
+### 5.3 The language model (SLM) and device tiers
 
-| Option | Size | Speed (public numbers) | Strengths | Risks |
-|---|---|---|---|---|
-| **Gemma 3 1B int4, LiteRT-LM on Qualcomm NPU** | 658 MB | Google publishes NPU builds per Snapdragon SoC | Lowest power per token, frees GPU so the UI stays smooth, best for HackTracker | Published NPU builds list SM8750/8650/8550 today. The iQOO 16's newer chip needs its own ahead-of-time compiled build via the QAIRT SDK. Must verify on day 1 |
-| **Gemma 4 E2B, LiteRT-LM on GPU** | 2.58 GB | ~52 tok/s decode, 0.3 s to first token on a Galaxy S26 Ultra GPU | Much better reasoning and multilingual answers, also multimodal | 2.6 GB RAM while loaded, higher power. Load only on demand |
-| Qwen 3 1.7B / Llama 3.2 1B via Qualcomm Genie (AI Hub) | ~1–1.2 GB | Qualcomm's own NPU runtime | Strong NPU support from Qualcomm | Different runtime, more integration work |
-| llama.cpp (GGUF Q4) | ~0.8–1.5 GB | CPU only on Android in practice | Easy, any model | CPU heavy, more heat: bad for HackTracker |
+**Runtime: LiteRT-LM** (`com.google.ai.edge.litertlm:litertlm-android`). One Kotlin API with `Backend.CPU()`, `Backend.GPU()` (OpenCL, declared as optional native libraries in the manifest) and `Backend.NPU(...)`. It runs the same `.litertlm` file on any arm64 phone, so no vendor SDK is needed. MediaPipe LLM Inference is its predecessor and is not used.
 
-**Decision:** one `AnswerEngine` interface, with a runtime **backend ladder: NPU → GPU → CPU**. In Round 2 the NPU rung is an empty slot: we build and test on GPU/CPU on our own phone, and enable the NPU build when we have the iQOO 16.
+| Tier | Detected by | Language model | Backend ladder |
+|---|---|---|---|
+| **Lite** | < 6 GB RAM, or no model imported, or 32-bit only | None. Fast path: facts + hybrid search + extractive answer | — |
+| **Standard** | 6–8 GB RAM | **Gemma 3 1B int4** (~0.66 GB) | GPU → CPU |
+| **Plus** | ≥ 8 GB RAM | **Gemma 4 E2B** (~2.6 GB) for harder questions, Gemma 3 1B for quick ones | NPU (if a build exists for the SoC) → GPU → CPU |
 
-1. Default: Gemma 3 1B int4 on the NPU, compiled for the iQOO 16's SoC.
-2. If the NPU build is not ready by the finale, Gemma 4 E2B (or Gemma 3 1B) on the GPU.
-3. CPU only as a last resort.
+- The tier is computed once from `ActivityManager.MemoryInfo.totalMem`, `Build.SUPPORTED_64_BIT_ABIS` and the imported model files, and shown on the Privacy & Performance screen. The user can force a lower tier.
+- Each backend is tried in order; if `engine.initialize()` throws, the next rung is used and remembered, so a phone without OpenCL falls back to CPU once and never retries GPU.
+- `onTrimMemory`, low-RAM devices (`isLowRamDevice`) and thermal status ≥ SEVERE drop the engine and use the fast path.
+
+| Considered instead | Why not as default |
+|---|---|
+| llama.cpp (GGUF Q4) | Works anywhere on CPU, but more heat and no GPU path on most phones. Kept as a possible CPU fallback behind `AnswerEngine` if LiteRT-LM lacks a model we need |
+| Vendor runtimes (Qualcomm Genie, MediaTek NeuroPilot) | Faster on their own chips, but each is a separate integration and excludes the others |
+| ONNX Runtime GenAI | Viable, but larger native footprint and weaker Android GPU support |
 
 Prompts are small on purpose: the question plus the top 3–5 snippets (under 1,000 tokens), with an instruction to answer only from those snippets and cite them. This keeps time to first token low and stops the model from inventing answers.
 
 ### 5.4 Tradeoffs we accept
 
 - **Bigger model vs battery:** we would rather answer 80% of questions with the instant fact path and search, and wake the SLM for the rest, than run a 4B model on every query.
-- **OCR languages:** ML Kit v2 covers Latin and Devanagari scripts. Telugu, Tamil and Kannada text in images is not covered. PaddleOCR (PP-OCR mobile) would add them at ~10–20 MB and more CPU. We list it as a stretch goal, not a Round 2 promise.
+- **OCR languages:** ML Kit v2 covers Latin and Devanagari scripts. Telugu, Tamil and Kannada text in images is not covered. PaddleOCR (PP-OCR mobile) would add them at ~10–20 MB and more CPU. We list it as a stretch goal, not a committed phase.
 - **Brute-force vector search:** perfect recall and no index to rebuild. It stays under 20 ms up to roughly 100k chunks. Beyond that we switch the `VectorIndex` to ObjectBox HNSW without touching anything else.
 
 ---
 
 ## 6. What we index: beyond screenshots
 
-> **Round 2 builds:** screenshots and photos, PDFs, SMS (no OTPs), CameraX scan and Share-to-ReCalliQ. The other rows are the finale and post-hackathon roadmap.
-
 | Source | How we read it | Permission | Notes |
 |---|---|---|---|
 | Screenshots and camera photos | MediaStore query + `ContentObserver` for new ones | `READ_MEDIA_IMAGES` (Android 14+ also supports partial access via `READ_MEDIA_VISUAL_USER_SELECTED`) | Screenshots first, then camera photos with text |
 | PDFs, Word, Excel, PowerPoint, text, CSV, email files, contact cards | **Storage Access Framework**: the user picks folders once (Downloads, Documents, WhatsApp Media, Telegram), we keep a persistable read grant | none beyond the folder grant | Works on every Android version and passes Play review |
-| "Search all storage" mode (demo build) | Walk shared storage | `MANAGE_EXTERNAL_STORAGE` (All files access) | Restricted on the Play Store, fine for a sideloaded hackathon build. Off by default |
+| "Search all storage" mode (sideload build) | Walk shared storage | `MANAGE_EXTERNAL_STORAGE` (All files access) | Restricted on the Play Store, fine for sideloaded builds. Off by default |
 | SMS (bank, UPI, bills, travel, delivery) | `Telephony.Sms` content provider + `SMS_RECEIVED` for new ones | `READ_SMS`, `RECEIVE_SMS` | **OTPs are never indexed.** Play only allows these for default SMS apps, so a Play release would use a "share SMS" or default-handler flow instead |
 | Chats (WhatsApp, Telegram, Signal, RCS) | `NotificationListenerService` captures incoming message text; WhatsApp "Export chat" `.txt` via share sheet; media and documents via the SAF folder | Notification access (user toggles it in Settings) | No app exposes a chat API, so this is the honest, policy-safe route |
 | Anything, from any app | **"Share to ReCalliQ"** target for text, links, images, PDFs | none | Also the fastest demo path |
-| Paper documents | In-app scan with CameraX + OCR | `CAMERA` | Uses the 50 MP sensor for faded thermal receipts |
+| Paper documents | In-app scan with CameraX + OCR | `CAMERA` | Autofocus and torch help with faded thermal receipts |
 | Contacts (optional) | Resolve "Priya" to a phone number and to her messages | `READ_CONTACTS` | Only to link names; contacts are not uploaded anywhere (nothing is) |
 | Calendar (optional) | Add warranty and bill reminders | `WRITE_CALENDAR` or our own notifications | Our own notifications need no extra permission besides `POST_NOTIFICATIONS` |
 
@@ -346,11 +346,11 @@ Every source is a separate `SourceConnector`, can be switched off on its own, an
 
 ### 7.1 No internet permission
 
-The release manifest **does not request `android.permission.INTERNET`**. Android then blocks every socket the app could open. This is stronger proof than a traffic meter, and judges can check it themselves with `aapt dump permissions`.
+The release manifest **does not request `android.permission.INTERNET`**. Android then blocks every socket the app could open. This is stronger proof than a traffic meter, and anyone can check it with `aapt dump permissions`.
 
 How models get onto the phone without internet (the app works without them, see §0 item 5):
 
-- Hackathon build: a one-tap **Import model file** picker (Storage Access Framework) copies the `.litertlm` file into app storage. `adb push` works too. Until a model is imported, the app answers from the fast path.
+- Sideload build: a one-tap **Import model file** picker (Storage Access Framework) copies the `.litertlm` file into app storage. `adb push` works too. Until a model is imported, the app answers from the fast path.
 - A real store release: Play Asset Delivery install-time packs. The Play Store downloads them, not our app, so the app still has no internet permission.
 
 ### 7.2 Full permission list
@@ -366,7 +366,7 @@ How models get onto the phone without internet (the app works without them, see 
 | `POST_NOTIFICATIONS` | Warranty and due-date reminders, indexing progress | After the first reminder is found |
 | `FOREGROUND_SERVICE_DATA_SYNC` | First full scan only | When the user starts the scan |
 | `USE_BIOMETRIC` | App lock and the sensitive vault | Settings |
-| `MANAGE_EXTERNAL_STORAGE` | Optional "scan everything" in the demo build | Advanced settings only |
+| `MANAGE_EXTERNAL_STORAGE` | Optional "scan everything" in the sideload build | Advanced settings only |
 
 Each request explains, in one sentence, what we read and that it never leaves the phone.
 
@@ -383,8 +383,6 @@ Each request explains, in one sentence, what we read and that it never leaves th
 ---
 
 ## 8. UI: screens and features
-
-> **Round 2 builds four:** Ask, Answer, Library, Privacy & Benchmark dashboard, plus reminders. The rest are the finale target.
 
 Dark-first Material 3, one-hand use, 120 fps target.
 
@@ -405,7 +403,7 @@ Entry points outside the app: **home screen widget** ("Ask ReCalliQ"), **Quick S
 
 ---
 
-## 9. Performance plan for HackTracker
+## 9. Performance plan
 
 | Signal | What we do |
 |---|---|
@@ -414,50 +412,45 @@ Entry points outside the app: **home screen widget** ("Ask ReCalliQ"), **Quick S
 | CPU/GPU | Downscale images to ~1280 px long edge before OCR; skip OCR for PDFs with a text layer; dedupe by hash; embed in batches |
 | Memory | Unload the SLM after 60 s idle; memory-map model files; thumbnails via Coil with size limits; `onTrimMemory` releases caches |
 | Frame rate | Baseline Profiles, stable Compose state, lazy lists with keys, all ML off the main thread |
-| Proof | A benchmark screen and an `adb` script that print: query latency p50/p95, mJ per query, indexing items/min, peak RAM, frame jank %. We show these numbers to judges |
+| Proof | A benchmark screen and an `adb` script that print: query latency p50/p95, mJ per query, indexing items/min, peak RAM, frame jank %. Shown on the Privacy & Performance screen |
 
 ---
 
-## 10. Extra features that earn points
+## 10. Features beyond search
 
-> **In Round 2:** 1 (reminders), 2 (provably offline), 7 (explainable answers) and 8 (benchmark mode). 3 (spend insights) if time allows, since SMS is in scope.
+Ranked by user value ÷ effort.
 
-Ranked by (judge impact) ÷ (effort in Round 2).
-
-1. **"Memory that reminds you."** Warranty expiry, bill due dates, flight check-in and insurance renewals found in receipts, SMS and PDFs become local reminders. Turns search into a proactive assistant. *High impact, low effort (the fact extractor already finds dates).*
-2. **Provably offline.** No `INTERNET` permission, plus the live 0-byte meter. A one-line demo moment judges remember.
-3. **Spend insights from UPI and bank SMS.** "How much did I spend on food in November?" answered from SMS and receipts, with a small monthly chart. Very relatable for Indian users.
+1. **"Memory that reminds you."** Warranty expiry, bill due dates, flight check-in and insurance renewals found in receipts, SMS and PDFs become local reminders. *High value, low effort (the fact extractor already finds dates).*
+2. **Provably offline.** No `INTERNET` permission, plus the live 0-byte meter.
+3. **Spend insights from UPI and bank SMS.** "How much did I spend on food in November?" answered from SMS and receipts, with a small monthly chart.
 4. **Hindi and Hinglish.** Ask "mera AC warranty kab khatam hoga?" and get the answer. EmbeddingGemma is multilingual and ML Kit reads Devanagari.
 5. **Sensitive vault and auto-masking.** Aadhaar, PAN and card numbers detected and hidden behind biometrics.
-6. **Storage cleanup.** Find duplicate and near-duplicate screenshots (perceptual hash) and old OTP screenshots, and free space. A measurable win.
+6. **Storage cleanup.** Find duplicate and near-duplicate screenshots (perceptual hash) and old OTP screenshots, and free space.
 7. **Explainable answers.** Every answer shows why it matched (highlighted line, the fact used, confidence), and says "not found" instead of guessing.
-8. **Benchmark mode for judges.** On-screen tokens/s, ms per query, NPU in use, battery per query. Shows we took the efficiency rubric seriously.
+8. **Performance panel.** On-screen ms per query, tokens/s, backend in use, model RAM.
 9. **Ask from anywhere.** Widget, Quick Settings tile, share target, voice shortcut.
 10. **Accessibility.** TalkBack labels, large text, voice answers via offline TTS.
 
-Stretch (finale): Telugu/Tamil OCR via PaddleOCR, Gemma 4 multimodal "ask about this photo", encrypted phone-to-phone transfer over local Wi-Fi Direct.
+Stretch: Telugu/Tamil OCR via PaddleOCR, Gemma 4 multimodal "ask about this photo", encrypted phone-to-phone transfer over local Wi-Fi Direct.
 
 ---
 
-## 11. Repository layout and the Round 1 prototype
-
-The pitch deck, demo videos and `docs/` are untouched. Layout after the Day 1 cleanup:
+## 11. Repository layout
 
 ```
 recalliQ/
-  android/                 # Round 2 native app (Gradle)
+  android/                 # native app (Gradle)
     app/                   #   :app          Compose UI, Hilt, manifest (no INTERNET)
     core-domain/           #   :core-domain  pure Kotlin: model, ports, use cases, fact extractor, ranker
     core-data/             #   :core-data    Room + SQLCipher, ML Kit OCR, connectors
-  prototype-web/           # Round 1 web prototype, moved here unchanged (web/, tools/, tests/)
-  docs/                    # deck, demo video, this document
-  video/                   # demo video build scripts
+  prototype-web/           # earlier web prototype, kept for reference (same recall questions)
+  docs/                    # this document
   README.md
 ```
 
-The Round 1 engine seams map one to one onto the Kotlin code:
+The web prototype's engine seams map one to one onto the Kotlin code:
 
-| Round 1 (web) | Round 2 (Kotlin) |
+| Web prototype | Android (Kotlin) |
 |---|---|
 | `ocr/tesseractOcr.js` | `OcrEngine` → `MlKitOcrEngine` |
 | `index/hashEmbedder.js` | `Embedder` → `ConceptHashEmbedder` now, EmbeddingGemma once imported |
@@ -468,25 +461,29 @@ The Round 1 engine seams map one to one onto the Kotlin code:
 | `privacy/trafficMeter.js` | No `INTERNET` permission + `TrafficStats` meter |
 | `tests/recall.test.mjs` | `RecallTest` on the JVM, same questions |
 
-## 12. Round 2 plan (Dec 16–20)
+## 12. Phased plan
 
-| Day | Goal |
-|---|---|
-| Dec 16 | Repo cleanup. 3-module skeleton, domain ports, ported fact extractor, ranker and fast-path answerer with the Round 1 recall tests passing. Room/SQLCipher schema, ML Kit OCR adapter, 4 screen shells, manifest with no `INTERNET` |
-| Dec 17 | Ingestion: MediaStore screenshots/photos with WorkManager + thermal guard, PDF text layer + OCR fallback, SMS connector (OTP filter), Share-to-ReCalliQ |
-| Dec 18 | FTS5 + vector hybrid search wired end to end, Answer screen with source box highlight, Library filters, CameraX scan |
-| Dec 19 | Model import picker, LiteRT-LM GPU/CPU answers with citations, EmbeddingGemma, voice input, warranty and bill reminders |
-| Dec 20 | Privacy & Benchmark dashboard numbers, Baseline Profile, efficiency report, Round 2 demo video and README |
+Each phase ends with a working APK and passing JVM tests. No dates; move to the next phase when the exit check passes.
+
+| Phase | Scope | Exit check |
+|---|---|---|
+| **1. Core (done)** | 3-module skeleton, domain ports, fact extractor, ranker and fast-path answerer with recall tests, Room/SQLCipher + FTS5, ML Kit OCR adapter, 4 screen shells, manifest without `INTERNET` | `:core-domain:test` green, app answers sample questions offline |
+| **2. Local LLM + tiers (in progress)** | Done: `DeviceProfile` tiers, model import picker, `LiteRtLmAnswerEngine` with NPU → GPU → CPU ladder, idle and memory-pressure unload. Next: stream tokens into the Answer screen, tokens/s on the Performance screen | On a 6 GB phone a reasoning question streams a cited answer; on a 4 GB phone the app stays on the fast path without errors |
+| **3. Ingestion** | MediaStore screenshots/photos with WorkManager + thermal guard, PDF text layer + OCR fallback, Share-to-ReCalliQ, CameraX scan, SMS connector (OTP filter) | New screenshot is searchable within one WorkManager run; no duplicates after a killed job |
+| **4. Better retrieval** | EmbeddingGemma (imported), hybrid FTS5 + vector fusion end to end, Answer source-box highlight, Library filters | Recall test ≥ current score with the real embedder; p95 query < 300 ms on fast path |
+| **5. Reminders, voice, polish** | Warranty and bill reminders, on-device `SpeechRecognizer`, onboarding, settings (forget source, delete all), Baseline Profile | Cold start < 1 s on a mid-range phone; reminders fire offline |
+| **6. Release** | Play Asset Delivery model packs, Play-safe SMS path, signed release build, store listing | Play pre-launch report clean; `aapt dump permissions` shows no `INTERNET` |
 
 ## 13. Risks
 
 | Risk | Mitigation |
 |---|---|
-| No published NPU build for the iQOO 16's SoC, and no iQOO 16 before Dec 26 | Round 2 runs on GPU/CPU; the NPU rung is a slot in the backend ladder, enabled at the finale |
-| Gemma 4 E2B is 2.6 GB of RAM | Load on demand, unload after idle, default to the 1B model |
-| SMS / all-files permissions are Play-restricted | Sideloaded hackathon build; SAF and share-sheet paths are Play-safe |
-| OEM battery killers (OriginOS) stopping WorkManager | Short jobs, foreground service only for the first scan, guide to "allow background" in onboarding |
-| A judge installs the APK without a model file | Fast path + FTS5 + built-in embedder work on first launch; model import is optional |
+| No GPU (OpenCL) support on some phones | CPU rung of the ladder; Lite tier if CPU is too slow (measured tokens/s below a threshold) |
+| Gemma 4 E2B is 2.6 GB of RAM | Only on the Plus tier, load on demand, unload after idle, default to the 1B model |
+| SMS / all-files permissions are Play-restricted | Sideload builds keep them; Play builds use SAF and share-sheet paths |
+| OEM battery killers stopping WorkManager | Short jobs, foreground service only for the first scan, guide to "allow background" in onboarding |
+| User installs the APK without a model file | Fast path + FTS5 + built-in embedder work on first launch; model import is optional |
+| LiteRT-LM API changes between versions | Pinned version; all calls live in one adapter class (`LiteRtLmAnswerEngine`), pinned at 0.16.1 until Kotlin moves to 2.3 |
 
 ## Sources
 
@@ -497,4 +494,4 @@ The Round 1 engine seams map one to one onto the Kotlin code:
 - [Unlocking peak performance on Qualcomm NPU with LiteRT](https://developers.googleblog.com/unlocking-peak-performance-on-qualcomm-npu-with-litert/)
 - [ML Kit Text Recognition v2 languages](https://developers.google.com/ml-kit/vision/text-recognition/v2/languages)
 - [ObjectBox on-device vector search](https://docs.objectbox.io/on-device-vector-search)
-- [iQOO 16 announcement (Snapdragon 8 Elite Extreme Gen 6)](https://cxotoday.com/media-coverage/iqoo-16-announced-at-imc-2026-with-snapdragon-8-elite-extreme-gen-6/)
+- [LiteRT-LM Android getting started (backends, manifest)](https://developers.google.com/edge/litert-lm/android)

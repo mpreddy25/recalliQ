@@ -8,7 +8,7 @@ plugins {
 }
 
 android {
-    namespace = "com.edgemind.recalliq.data"
+    namespace = "app.recalliq.data"
     compileSdk = 36
     defaultConfig {
         minSdk = 29

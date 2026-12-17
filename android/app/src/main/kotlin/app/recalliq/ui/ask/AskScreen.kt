@@ -1,0 +1,151 @@
+package app.recalliq.ui.ask
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.recalliq.domain.model.Answer
+import app.recalliq.domain.model.AnswerEngineKind
+import app.recalliq.domain.model.AskResult
+import app.recalliq.ui.components.PrivacyBadge
+import app.recalliq.ui.components.label
+import app.recalliq.ui.theme.Teal
+
+private val SUGGESTIONS = listOf(
+    "When does my AC warranty expire?",
+    "What's my flight PNR?",
+    "What was the Wi-Fi password at the cafe?",
+    "How much did I pay Lakshmi Kirana?",
+    "What is Priya's phone number?",
+)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun AskScreen(onOpenItem: (id: String, highlight: String?) -> Unit, vm: AskViewModel = hiltViewModel()) {
+    val state by vm.state.collectAsStateWithLifecycle()
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let(vm::importImage) }
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("ReCalliQ", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Teal)
+            Spacer(Modifier.weight(1f))
+            PrivacyBadge(state.bytesSent, state.hasInternetPermission)
+        }
+        Text("Ask anything you saved. It never leaves this phone.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+        OutlinedTextField(
+            value = state.query,
+            onValueChange = vm::onQueryChange,
+            modifier = Modifier.fillMaxWidth(),
+            placeholder = { Text("e.g. When is my electricity bill due?") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { vm.submit() }),
+            trailingIcon = { IconButton(onClick = { vm.submit() }) { Icon(Icons.Filled.Search, "Ask") } },
+        )
+        // Voice input (Android on-device SpeechRecognizer) is added in phase 5.
+
+        FilledTonalButton(onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
+            Icon(Icons.Filled.Add, null)
+            Spacer(Modifier.width(8.dp))
+            Text("Add a photo or screenshot")
+        }
+        state.status?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+
+        if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        val result = state.result
+        if (result == null) {
+            Text("Try asking", style = MaterialTheme.typography.titleSmall)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SUGGESTIONS.forEach { AssistChip(onClick = { vm.submit(it) }, label = { Text(it) }) }
+            }
+        } else {
+            AnswerCard(result, onOpenItem)
+        }
+    }
+}
+
+/** The Answer view: the answer first, then the exact source to tap through to. */
+@Composable
+private fun AnswerCard(result: AskResult, onOpenItem: (String, String?) -> Unit) {
+    val engine = when (result.engine) {
+        AnswerEngineKind.FAST_PATH -> "fast path, no model"
+        AnswerEngineKind.SLM_GPU -> "on-device model, GPU"
+        AnswerEngineKind.SLM_CPU -> "on-device model, CPU"
+        AnswerEngineKind.SLM_NPU -> "on-device model, NPU"
+    }
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            when (val a = result.answer) {
+                Answer.NotFound -> {
+                    Text("Not found", style = MaterialTheme.typography.titleLarge)
+                    Text("Nothing saved on this phone matches that. ReCalliQ doesn't guess.")
+                }
+                is Answer.Exact -> {
+                    Text(a.label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(a.value, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Teal)
+                    Text(a.sentence)
+                    SourceRow("${a.item.title} · ${a.item.kind.label()} · saved ${a.item.savedAt}") { onOpenItem(a.item.id, a.value) }
+                }
+                is Answer.Generated -> {
+                    Text(a.text, style = MaterialTheme.typography.bodyLarge)
+                    a.citations.forEachIndexed { i, item -> SourceRow("[${i + 1}] ${item.title}") { onOpenItem(item.id, null) } }
+                }
+            }
+            Text(
+                "Answered on this phone in ${result.elapsedMs} ms · $engine",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SourceRow(text: String, onClick: () -> Unit) {
+    Text(
+        "Source: $text  ›",
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 6.dp),
+        style = MaterialTheme.typography.bodyMedium,
+        color = Teal,
+    )
+}
