@@ -57,9 +57,11 @@ interface FactExtractor {
 interface MemoryRepository {
     suspend fun upsert(item: MemoryItem)
     suspend fun get(id: String): MemoryItem?
-    /** Candidate items for a query. May prefilter with full-text search; the ranker decides the order. */
+    /** Candidate items for a query, without word boxes. May prefilter with full-text search; the ranker decides the order. */
     suspend fun candidates(query: String): List<MemoryItem>
+    /** Every item for list screens, newest first, without its text, words or vector. Use [get] for the full item. */
     fun observeAll(): Flow<List<MemoryItem>>
+    fun observeCount(): Flow<Int>
     suspend fun delete(id: String)
     suspend fun count(): Int
 }

@@ -9,6 +9,7 @@ import androidx.room.Query
 import androidx.room.RawQuery
 import androidx.room.RoomDatabase
 import androidx.room.Upsert
+import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteQuery
 import kotlinx.coroutines.flow.Flow
@@ -32,21 +33,50 @@ data class MemoryEntity(
     override fun hashCode() = id.hashCode()
 }
 
+/** A shared-storage file that has been read, whether or not it held text worth indexing. */
+@Entity(tableName = "scanned_file")
+data class ScannedFile(@PrimaryKey val uri: String, val itemId: String, val indexed: Boolean)
+
+@Dao
+interface ScannedFileDao {
+    @Upsert suspend fun upsert(file: ScannedFile)
+    @Query("SELECT * FROM scanned_file") suspend fun all(): List<ScannedFile>
+    @Query("DELETE FROM scanned_file WHERE uri = :uri") suspend fun delete(uri: String)
+    @Query("SELECT COUNT(*) FROM scanned_file WHERE indexed = 1") fun observeIndexedCount(): Flow<Int>
+}
+
+/** Columns a search needs. Word boxes are left out: they are big and only the item screen draws them. */
+internal const val SEARCH_COLUMNS =
+    "memory.id, memory.source, memory.savedAt, memory.kind, memory.title, memory.text, memory.factsJson, " +
+        "'[]' AS wordsJson, memory.sourceUri, memory.vector, memory.updatedAt"
+
 @Dao
 interface MemoryDao {
     @Upsert suspend fun upsert(entity: MemoryEntity)
     @Query("SELECT * FROM memory WHERE id = :id") suspend fun get(id: String): MemoryEntity?
-    @Query("SELECT * FROM memory ORDER BY savedAt DESC") fun observeAll(): Flow<List<MemoryEntity>>
-    @Query("SELECT * FROM memory") suspend fun all(): List<MemoryEntity>
-    @Query("SELECT * FROM memory ORDER BY savedAt DESC LIMIT :limit") suspend fun recent(limit: Int): List<MemoryEntity>
+    @Query(
+        "SELECT id, source, savedAt, kind, title, '' AS text, factsJson, '[]' AS wordsJson, sourceUri, x'' AS vector, updatedAt " +
+            "FROM memory ORDER BY savedAt DESC",
+    )
+    fun observeAll(): Flow<List<MemoryEntity>>
+    @Query("SELECT COUNT(*) FROM memory") fun observeCount(): Flow<Int>
+    @Query("SELECT $SEARCH_COLUMNS FROM memory") suspend fun all(): List<MemoryEntity>
+    @Query("SELECT $SEARCH_COLUMNS FROM memory ORDER BY savedAt DESC LIMIT :limit") suspend fun recent(limit: Int): List<MemoryEntity>
     @Query("DELETE FROM memory WHERE id = :id") suspend fun delete(id: String)
     @Query("SELECT COUNT(*) FROM memory") suspend fun count(): Int
     @RawQuery suspend fun raw(query: SupportSQLiteQuery): List<MemoryEntity>
 }
 
-@Database(entities = [MemoryEntity::class], version = 1, exportSchema = false)
+@Database(entities = [MemoryEntity::class, ScannedFile::class], version = 2, exportSchema = false)
 abstract class RecallDatabase : RoomDatabase() {
     abstract fun memoryDao(): MemoryDao
+    abstract fun scannedFileDao(): ScannedFileDao
+
+    object AddScannedFiles : Migration(1, 2) {
+        override fun migrate(db: SupportSQLiteDatabase) = db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `scanned_file` (`uri` TEXT NOT NULL, `itemId` TEXT NOT NULL, `indexed` INTEGER NOT NULL, PRIMARY KEY(`uri`))",
+        )
+    }
 
     /**
      * Full-text index (FTS5, BM25) kept in sync by triggers. Room does not model FTS5 tables,

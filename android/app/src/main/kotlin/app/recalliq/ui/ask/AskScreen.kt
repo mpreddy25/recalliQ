@@ -149,7 +149,7 @@ private fun ExactAnswer(a: Answer.Exact, onOpenItem: (String, String?) -> Unit) 
     Text(a.label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Text(a.value, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Teal)
     Text(a.sentence)
-    SourceRow("${a.item.title} · ${a.item.kind.label()} · saved ${a.item.savedAt}") { onOpenItem(a.item.id, a.value) }
+    SourceRow("${a.item.title} · ${a.item.kind.label()} · saved ${a.item.savedOn}") { onOpenItem(a.item.id, a.value) }
 }
 
 @Composable

@@ -108,7 +108,7 @@ fun ItemScreen(onBack: () -> Unit, vm: ItemViewModel = hiltViewModel()) {
             Text(item?.title ?: "", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         }
         if (item == null) return@Column
-        Text("${item.kind.label()} · saved ${item.savedAt}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("${item.kind.label()} · saved ${item.savedOn}", color = MaterialTheme.colorScheme.onSurfaceVariant)
         state.image?.let { HighlightedImage(it, state.highlighted) }
         item.facts.forEach { fact ->
             Row(Modifier.fillMaxWidth()) {

@@ -60,6 +60,7 @@ dependencies {
     implementation(libs.hilt.navigation.compose)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.litertlm.android)
+    implementation(libs.androidx.work.runtime)
 
     testImplementation(libs.junit)
 }

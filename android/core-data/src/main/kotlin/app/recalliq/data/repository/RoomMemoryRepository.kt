@@ -3,6 +3,7 @@ package app.recalliq.data.repository
 import androidx.sqlite.db.SimpleSQLiteQuery
 import app.recalliq.data.db.MemoryDao
 import app.recalliq.data.db.MemoryEntity
+import app.recalliq.data.db.SEARCH_COLUMNS
 import app.recalliq.domain.model.Fact
 import app.recalliq.domain.model.ItemKind
 import app.recalliq.domain.model.MemoryItem
@@ -11,7 +12,10 @@ import app.recalliq.domain.model.WordBox
 import app.recalliq.domain.port.MemoryRepository
 import app.recalliq.domain.search.VectorMath
 import app.recalliq.domain.text.Terms
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import org.json.JSONArray
 import org.json.JSONObject
@@ -20,7 +24,11 @@ class RoomMemoryRepository(private val dao: MemoryDao) : MemoryRepository {
 
     override suspend fun upsert(item: MemoryItem) = dao.upsert(item.toEntity())
     override suspend fun get(id: String) = dao.get(id)?.toDomain()
-    override fun observeAll(): Flow<List<MemoryItem>> = dao.observeAll().map { list -> list.map { it.toDomain() } }
+    override fun observeAll(): Flow<List<MemoryItem>> = dao.observeAll()
+        .conflate() // Indexing adds items faster than a screen needs to redraw.
+        .map { list -> list.map { it.toDomain() } }
+        .flowOn(Dispatchers.Default)
+    override fun observeCount(): Flow<Int> = dao.observeCount()
     override suspend fun delete(id: String) = dao.delete(id)
     override suspend fun count() = dao.count()
 
@@ -36,7 +44,7 @@ class RoomMemoryRepository(private val dao: MemoryDao) : MemoryRepository {
             val match = words.joinToString(" OR ") { "\"${it.replace("\"", "")}\"*" }
             dao.raw(
                 SimpleSQLiteQuery(
-                    "SELECT memory.* FROM memory JOIN memory_fts ON memory.rowid = memory_fts.rowid " +
+                    "SELECT $SEARCH_COLUMNS FROM memory JOIN memory_fts ON memory.rowid = memory_fts.rowid " +
                         "WHERE memory_fts MATCH ? ORDER BY bm25(memory_fts) LIMIT $FTS_LIMIT",
                     arrayOf(match),
                 ),

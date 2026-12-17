@@ -11,6 +11,7 @@ object DatabaseFactory {
         System.loadLibrary("sqlcipher")
         return Room.databaseBuilder(context, RecallDatabase::class.java, "recalliq.db")
             .openHelperFactory(SupportOpenHelperFactory(keys.passphrase()))
+            .addMigrations(RecallDatabase.AddScannedFiles)
             .addCallback(RecallDatabase.FtsCallback)
             .build()
     }

@@ -1,6 +1,7 @@
 package app.recalliq.data.ocr
 
 import android.content.Context
+import android.graphics.Bitmap
 import app.recalliq.data.image.ImageSource
 import app.recalliq.domain.model.WordBox
 import app.recalliq.domain.port.OcrEngine
@@ -28,22 +29,27 @@ class MlKitOcrEngine(private val context: Context) : OcrEngine {
         val decoded = ImageSource.decode(context, imageUri, ImageSource.OCR_LONG_EDGE)
         val scale = if (decoded.bitmap.width > 0) decoded.originalWidth.toFloat() / decoded.bitmap.width else 1f
         try {
-            val result = recognizer.process(InputImage.fromBitmap(decoded.bitmap, 0)).await()
-            val words = result.textBlocks.flatMap { block -> block.lines.flatMap { it.elements } }.mapNotNull { element ->
-                val box = element.boundingBox ?: return@mapNotNull null
-                WordBox(
-                    text = element.text,
-                    x = (box.left * scale).toInt(),
-                    y = (box.top * scale).toInt(),
-                    w = (box.width() * scale).toInt(),
-                    h = (box.height() * scale).toInt(),
-                )
-            }
-            val text = result.textBlocks.joinToString("\n") { block -> block.lines.joinToString("\n") { it.text } }
-            OcrResult(text, words)
+            recognize(decoded.bitmap, scale)
         } finally {
             decoded.bitmap.recycle()
         }
+    }
+
+    /** Reads a bitmap the caller owns, e.g. a rendered PDF page. Boxes are multiplied by [scale]. */
+    suspend fun recognize(bitmap: Bitmap, scale: Float = 1f): OcrResult {
+        val result = recognizer.process(InputImage.fromBitmap(bitmap, 0)).await()
+        val words = result.textBlocks.flatMap { block -> block.lines.flatMap { it.elements } }.mapNotNull { element ->
+            val box = element.boundingBox ?: return@mapNotNull null
+            WordBox(
+                text = element.text,
+                x = (box.left * scale).toInt(),
+                y = (box.top * scale).toInt(),
+                w = (box.width() * scale).toInt(),
+                h = (box.height() * scale).toInt(),
+            )
+        }
+        val text = result.textBlocks.joinToString("\n") { block -> block.lines.joinToString("\n") { it.text } }
+        return OcrResult(text, words)
     }
 
     fun close() = recognizer.close()

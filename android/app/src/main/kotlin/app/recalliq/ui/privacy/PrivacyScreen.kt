@@ -1,6 +1,12 @@
 package app.recalliq.ui.privacy
 
+import android.Manifest
+import android.content.Context
+import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import android.text.format.DateUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -14,11 +20,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -30,13 +39,16 @@ import app.recalliq.ai.DeviceProfile
 import app.recalliq.ai.DeviceTier
 import app.recalliq.ai.LiteRtLmAnswerEngine
 import app.recalliq.ai.ModelStore
+import app.recalliq.data.files.FileIndexer
 import app.recalliq.data.privacy.NetworkProof
 import app.recalliq.domain.port.Embedder
 import app.recalliq.domain.port.MemoryRepository
+import app.recalliq.index.IndexFilesWorker
 import app.recalliq.ui.components.formatBytes
 import app.recalliq.ui.theme.Danger
 import app.recalliq.ui.theme.Ok
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -67,7 +79,18 @@ class PrivacyViewModel @Inject constructor(
     private val models: ModelStore,
     private val slm: LiteRtLmAnswerEngine,
     bench: BenchmarkRecorder,
+    private val files: FileIndexer,
+    @ApplicationContext private val context: Context,
 ) : ViewModel() {
+    val fileIndex: StateFlow<FileIndexer.Status> = files.status.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), FileIndexer.Status())
+
+    fun hasFileAccess() = files.hasAccess()
+
+    fun setFileIndexing(on: Boolean) {
+        files.setEnabled(on)
+        if (on) IndexFilesWorker.start(context) else IndexFilesWorker.stop(context)
+    }
+
     /** Result of the last model import, shown under the button. */
     val importMessage = MutableStateFlow<String?>(null)
 
@@ -78,11 +101,11 @@ class PrivacyViewModel @Inject constructor(
 
     private val bytes = flow { while (true) { emit(proof.bytesSinceLaunch()); delay(1_000) } }
 
-    val state: StateFlow<PrivacyUiState> = combine(bytes, repository.observeAll(), bench.stats, slm.loaded, models.active) { b, items, stats, loaded, active ->
+    val state: StateFlow<PrivacyUiState> = combine(bytes, repository.observeCount(), bench.stats, slm.loaded, models.active) { b, itemCount, stats, loaded, active ->
         PrivacyUiState(
             hasInternetPermission = proof.hasInternetPermission,
             bytesSent = b,
-            itemCount = items.size,
+            itemCount = itemCount,
             embedder = embedder.name,
             model = when {
                 profile.tier == DeviceTier.LITE -> "Not used on this phone. Answers come from the fast path."
@@ -115,6 +138,7 @@ fun PrivacyScreen(vm: PrivacyViewModel = hiltViewModel()) {
             Line("Cloud backup", "Off", good = true)
             Line("OTP messages", "Never indexed", good = true)
         }
+        Section("Your files") { FileIndexing(vm) }
         Section("On-device AI") {
             Line("Items indexed", s.itemCount.toString())
             Line("Text reading", "ML Kit, bundled model")
@@ -138,6 +162,43 @@ fun PrivacyScreen(vm: PrivacyViewModel = hiltViewModel()) {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+    }
+}
+
+/** Off by default. Turning it on sends the user to Android's own "All files access" page first. */
+@Composable
+private fun FileIndexing(vm: PrivacyViewModel) {
+    val s by vm.fileIndex.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val startIfAllowed = { if (vm.hasFileAccess()) vm.setFileIndexing(true) }
+    val settings = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { startIfAllowed() }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { startIfAllowed() }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("Index all files on this phone", Modifier.weight(1f))
+        Switch(
+            checked = s.enabled,
+            onCheckedChange = { on ->
+                when {
+                    !on -> vm.setFileIndexing(false)
+                    vm.hasFileAccess() -> vm.setFileIndexing(true)
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> settings.launch(
+                        Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.fromParts("package", context.packageName, null)),
+                    )
+                    else -> permission.launch(Manifest.permission.READ_EXTERNAL_STORAGE)
+                }
+            },
+        )
+    }
+    Text(
+        "Reads photos, screenshots, PDFs and text files. System folders and other apps' private data are skipped.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    if (s.enabled && !vm.hasFileAccess()) Text("File access was turned off in Android settings.", color = Danger)
+    if (s.enabled || s.indexed > 0) {
+        Line("Progress", "${s.indexed} files indexed, ${s.pending} pending")
+        val lastRun = if (s.lastRunMillis == 0L) "–" else DateUtils.getRelativeTimeSpanString(s.lastRunMillis).toString()
+        Line("Last run", if (s.running) "Running now" else lastRun)
     }
 }
 

@@ -69,7 +69,7 @@ fun LibraryScreen(onOpenItem: (String) -> Unit, vm: LibraryViewModel = hiltViewM
                         Text(item.title, style = MaterialTheme.typography.titleMedium)
                         item.headline()?.let { Text(it, color = Teal) }
                         Text(
-                            "${item.kind.label()} · ${item.source.name.lowercase().replace('_', ' ')} · ${item.savedAt}",
+                            "${item.kind.label()} · ${item.source.name.lowercase().replace('_', ' ')} · ${item.savedOn}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

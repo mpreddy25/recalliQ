@@ -9,6 +9,7 @@ import app.recalliq.domain.search.ConceptHashEmbedder
 import app.recalliq.domain.usecase.IngestItemUseCase
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
 
 class InMemoryRepository : MemoryRepository {
     val items = MutableStateFlow<List<MemoryItem>>(emptyList())
@@ -16,6 +17,7 @@ class InMemoryRepository : MemoryRepository {
     override suspend fun get(id: String) = items.value.firstOrNull { it.id == id }
     override suspend fun candidates(query: String) = items.value
     override fun observeAll(): Flow<List<MemoryItem>> = items
+    override fun observeCount(): Flow<Int> = items.map { it.size }
     override suspend fun delete(id: String) { items.value = items.value.filter { it.id != id } }
     override suspend fun count() = items.value.size
 }

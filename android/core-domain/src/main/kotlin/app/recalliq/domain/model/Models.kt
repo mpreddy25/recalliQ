@@ -1,7 +1,7 @@
 package app.recalliq.domain.model
 
 /** Where an item came from. See docs/ARCHITECTURE.md §6 for the full list. */
-enum class SourceKind { SCREENSHOT, PHOTO, PDF, SMS, CAMERA_SCAN, SHARED, SAMPLE }
+enum class SourceKind { SCREENSHOT, PHOTO, PDF, SMS, CAMERA_SCAN, SHARED, SAMPLE, FILE }
 
 /** What the item is about, decided by the fact extractor. */
 enum class ItemKind { TRAVEL, WIFI, RECEIPT, BILL, CONTACT, NOTE }
@@ -27,6 +27,9 @@ data class MemoryItem(
     val vector: FloatArray = FloatArray(0),
 ) {
     fun fact(key: String): String? = facts.firstOrNull { it.key == key }?.value
+
+    /** The day part of [savedAt], for display. */
+    val savedOn: String get() = savedAt.take(10)
 
     // FloatArray breaks data-class equality; identity is the id.
     override fun equals(other: Any?) = other is MemoryItem && other.id == id

@@ -6,6 +6,11 @@ import app.recalliq.ai.LiteRtLmAnswerEngine
 import app.recalliq.ai.ModelStore
 import app.recalliq.data.db.DatabaseFactory
 import app.recalliq.data.db.RecallDatabase
+import app.recalliq.data.files.FileIndexer
+import app.recalliq.data.files.ImageParser
+import app.recalliq.data.files.PdfParser
+import app.recalliq.data.files.PlainTextParser
+import app.recalliq.data.files.SharedStorageConnector
 import app.recalliq.data.ocr.MlKitOcrEngine
 import app.recalliq.data.privacy.NetworkProof
 import app.recalliq.data.repository.RoomMemoryRepository
@@ -46,7 +51,17 @@ object AppModule {
     fun extractor(): FactExtractor = RuleBasedFactExtractor()
 
     @Provides @Singleton
-    fun ocr(@ApplicationContext context: Context): OcrEngine = MlKitOcrEngine(context)
+    fun mlKitOcr(@ApplicationContext context: Context): MlKitOcrEngine = MlKitOcrEngine(context)
+
+    @Provides @Singleton
+    fun ocr(engine: MlKitOcrEngine): OcrEngine = engine
+
+    @Provides @Singleton
+    fun fileIndexer(
+        @ApplicationContext context: Context, db: RecallDatabase, repository: MemoryRepository, ingest: IngestItemUseCase, ocr: MlKitOcrEngine,
+    ): FileIndexer = FileIndexer(
+        context, SharedStorageConnector(context), listOf(ImageParser(ocr), PdfParser(ocr), PlainTextParser()), ingest, repository, db.scannedFileDao(),
+    )
 
     @Provides @Singleton
     fun deviceProfile(@ApplicationContext context: Context): DeviceProfile = DeviceProfile.detect(context)
