@@ -48,6 +48,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.recalliq.domain.model.Answer
 import app.recalliq.domain.model.AnswerEngineKind
 import app.recalliq.domain.model.AskResult
+import app.recalliq.domain.model.MemoryItem
+import app.recalliq.ui.components.SourceActions
+import app.recalliq.ui.components.fileReference
 import app.recalliq.ui.components.PrivacyBadge
 import app.recalliq.ui.components.label
 import app.recalliq.ui.theme.Teal
@@ -143,7 +146,7 @@ private fun AnswerCard(result: AskResult, onOpenItem: (String, String?) -> Unit)
                 is Answer.Mentions -> {
                     Text("No exact match", style = MaterialTheme.typography.titleLarge)
                     Text("No number on this phone is tied to that name. Other places this name appears:")
-                    a.items.forEach { item -> SourceRow("${item.title} · ${item.kind.label()} · saved ${item.savedOn}") { onOpenItem(item.id, null) } }
+                    a.items.forEach { item -> SourceRow("${item.title} · ${item.kind.label()} · saved ${item.savedOn}", item) { onOpenItem(item.id, null) } }
                 }
                 is Answer.Several -> {
                     Text("${a.answers.size} matches, newest first", style = MaterialTheme.typography.titleMedium)
@@ -155,7 +158,7 @@ private fun AnswerCard(result: AskResult, onOpenItem: (String, String?) -> Unit)
                 }
                 is Answer.Generated -> {
                     Text(a.text, style = MaterialTheme.typography.bodyLarge)
-                    a.citations.forEachIndexed { i, item -> SourceRow("[${i + 1}] ${item.title}") { onOpenItem(item.id, null) } }
+                    a.citations.forEachIndexed { i, item -> SourceRow("[${i + 1}] ${item.title}", item) { onOpenItem(item.id, null) } }
                 }
             }
             Text(
@@ -172,15 +175,17 @@ private fun ExactAnswer(a: Answer.Exact, onOpenItem: (String, String?) -> Unit) 
     Text(a.label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Text(a.value, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Teal)
     Text(a.sentence)
-    SourceRow("${a.item.title} · ${a.item.kind.label()} · saved ${a.item.savedOn}") { onOpenItem(a.item.id, a.value) }
+    SourceRow("${a.item.title} · ${a.item.kind.label()} · saved ${a.item.savedOn}", a.item) { onOpenItem(a.item.id, a.value) }
 }
 
 @Composable
-private fun SourceRow(text: String, onClick: () -> Unit) {
+private fun SourceRow(text: String, item: MemoryItem, onClick: () -> Unit) {
     Text(
         "Source: $text  ›",
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 6.dp),
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(top = 6.dp),
         style = MaterialTheme.typography.bodyMedium,
         color = Teal,
     )
+    item.fileReference()?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    SourceActions(item)
 }

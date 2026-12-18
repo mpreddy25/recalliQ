@@ -40,6 +40,8 @@ import app.recalliq.data.image.ImageSource
 import app.recalliq.domain.model.MemoryItem
 import app.recalliq.domain.model.WordBox
 import app.recalliq.domain.port.MemoryRepository
+import app.recalliq.ui.components.SourceActions
+import app.recalliq.ui.components.fileReference
 import app.recalliq.ui.components.label
 import app.recalliq.ui.theme.Amber
 import app.recalliq.ui.theme.Teal
@@ -109,6 +111,8 @@ fun ItemScreen(onBack: () -> Unit, vm: ItemViewModel = hiltViewModel()) {
         }
         if (item == null) return@Column
         Text("${item.kind.label()} · saved ${item.savedOn}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        item.fileReference()?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        SourceActions(item)
         state.image?.let { HighlightedImage(it, state.highlighted) }
         item.facts.forEach { fact ->
             Row(Modifier.fillMaxWidth()) {
