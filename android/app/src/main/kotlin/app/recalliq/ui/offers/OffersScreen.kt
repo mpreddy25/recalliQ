@@ -138,7 +138,7 @@ private fun BillsList(bills: List<BillTracker.Bill>, onOpenItem: (String) -> Uni
     val groups = listOf(
         "Upcoming" to bills.filter { it.status == BillTracker.Status.UPCOMING || it.status == BillTracker.Status.NO_DATE },
         "Overdue" to bills.filter { it.status == BillTracker.Status.OVERDUE },
-        "Paid" to bills.filter { it.status == BillTracker.Status.PAID },
+        "Paid & past" to bills.filter { it.status == BillTracker.Status.PAID || it.status == BillTracker.Status.PAST },
     )
     TabRow(selectedTabIndex = tab) {
         groups.forEachIndexed { n, (name, list) -> Tab(selected = tab == n, onClick = { tab = n }, text = { Text("$name (${list.size})") }) }

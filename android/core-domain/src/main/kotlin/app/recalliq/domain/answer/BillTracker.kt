@@ -9,7 +9,8 @@ import java.time.temporal.ChronoUnit
 
 /** Bills one per biller and account: the latest one, marked paid when a later payment confirms it. */
 object BillTracker {
-    enum class Status { UPCOMING, OVERDUE, PAID, NO_DATE }
+    /** PAST: due over a month ago with no payment seen; likely paid elsewhere, so not shown as overdue. */
+    enum class Status { UPCOMING, OVERDUE, PAID, NO_DATE, PAST }
 
     data class Bill(
         val key: String,
@@ -26,6 +27,7 @@ object BillTracker {
         val title: String get() = listOfNotNull(biller, account).joinToString(" · ")
         val when_: String get() = when (status) {
             Status.PAID -> "paid"
+            Status.PAST -> "was due ${due}"
             Status.NO_DATE -> "no due date read"
             else -> when {
                 daysLeft == null -> ""
@@ -64,12 +66,15 @@ object BillTracker {
             val status = when {
                 paidBy != null -> Status.PAID
                 due == null -> Status.NO_DATE
+                due.isBefore(today.minusDays(OVERDUE_DAYS)) -> Status.PAST
                 due.isBefore(today) -> Status.OVERDUE
                 else -> Status.UPCOMING
             }
             Bill(key, biller, latest.f[Bills.CATEGORY], account, amount, due, status, left, latest.item, paidBy)
         }.sortedWith(compareBy<Bill>({ it.status.ordinal }, { it.due ?: LocalDate.MAX }))
     }
+
+    const val OVERDUE_DAYS = 30L
 
     private fun saved(item: MemoryItem) = runCatching { LocalDate.parse(item.savedAt.take(10)) }.getOrNull()
 

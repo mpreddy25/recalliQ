@@ -55,7 +55,11 @@ class DiagnosticsReceiver : BroadcastReceiver() {
         val cardMarks = Regex("""valid\s*thru|good\s*thru|\bvisa\b|master\s?card|rupay""", RegexOption.IGNORE_CASE)
         Log.i(TAG, "profile name words=${owner.size} family=${profile.family.size}")
         if (intent0?.getBooleanExtra("open", false) == true) { openCheck(); return }
+        if (intent0?.getBooleanExtra("quick", false) == true) { quick(); return }
         val offers = app.recalliq.domain.answer.OfferTracker.all(repository.ofKind(ItemKind.OFFER, 2000), java.time.LocalDate.now())
+        val bills = app.recalliq.domain.answer.BillTracker.all(repository.ofKind(ItemKind.BILL, 2000) + repository.ofKind(ItemKind.RECEIPT, 2000), java.time.LocalDate.now())
+        Log.i(TAG, "bills merged=${bills.size} byStatus=${bills.groupingBy { it.status }.eachCount()} byType=${bills.groupingBy { it.category }.eachCount()} bySource=${bills.groupingBy { it.item.source }.eachCount()}")
+        Log.i(TAG, "offersByCategory=${offers.groupingBy { it.category }.eachCount()}")
         Log.i(TAG, "offers items=${repository.ofKind(ItemKind.OFFER, 2000).size} merged=${offers.size} active=${offers.count { it.active }} withCode=${offers.count { it.code != null }} withDate=${offers.count { it.validTill != null }} bySource=${offers.groupingBy { it.item.source }.eachCount()}")
         for (id in repository.ids()) {
             val item = repository.get(id) ?: continue
@@ -104,6 +108,14 @@ class DiagnosticsReceiver : BroadcastReceiver() {
             })
             Log.i(TAG, "Q[$q] hits=${r.hits.size} panCardsInHits=${r.hits.count { it.item.title == "PAN card" }} g11InHits=${r.hits.count { h -> h.item.facts.any { groups[it.value] == 11 } }}")
         }
+        Log.i(TAG, "done")
+    }
+
+    private suspend fun quick() {
+        val offers = app.recalliq.domain.answer.OfferTracker.all(repository.ofKind(ItemKind.OFFER, 2000), java.time.LocalDate.now())
+        Log.i(TAG, "offers merged=${offers.size} active=${offers.count { it.active }} byCategory=${offers.groupingBy { it.category }.eachCount()} bySource=${offers.groupingBy { it.item.source }.eachCount()}")
+        val bills = app.recalliq.domain.answer.BillTracker.all(repository.ofKind(ItemKind.BILL, 2000) + repository.ofKind(ItemKind.RECEIPT, 2000), java.time.LocalDate.now())
+        Log.i(TAG, "bills merged=${bills.size} byStatus=${bills.groupingBy { it.status }.eachCount()} byType=${bills.groupingBy { it.category }.eachCount()} bySource=${bills.groupingBy { it.item.source }.eachCount()}")
         Log.i(TAG, "done")
     }
 
