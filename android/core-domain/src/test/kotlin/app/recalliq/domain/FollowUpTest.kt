@@ -58,4 +58,13 @@ class FollowUpTest {
         val b = ask("naa chinnanna number").answer
         assertTrue(b is Answer.Exact || b is Answer.Best, "got $b")
     }
+
+    @Test fun aMixedTeluguQuestionIsAnsweredLikeTheEnglishOne() = runTest {
+        val ask = AskQuestionUseCase(repo("a" to home), embedder, profile = { Profile("Ravi Kumar") }, today = { today })
+        val r = ask("naa current bill eppudu kattali")
+        assertEquals("22 Dec 2026", (r.answer as? Answer.Exact)?.value ?: (r.answer as? Answer.Best)?.best?.value, "got ${r.answer}")
+        assertTrue(r.understood!!.contains("electricity bill"))
+        val who = ask("naa chinnanna phone nambar enti").answer
+        assertIs<Answer.WhoIs>(who)
+    }
 }

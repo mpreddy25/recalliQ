@@ -4,6 +4,7 @@ import app.recalliq.domain.answer.FastPathAnswerer
 import app.recalliq.domain.answer.OfferTracker
 import app.recalliq.domain.answer.BillTracker
 import app.recalliq.domain.answer.FollowUp
+import app.recalliq.domain.text.QueryNormalizer
 import java.time.LocalDate
 import app.recalliq.domain.answer.PeopleInQuestion
 import app.recalliq.domain.model.Answer
@@ -37,7 +38,20 @@ class AskQuestionUseCase(
     private val dismissedOffers: suspend () -> Set<String> = { emptySet() },
     private val today: () -> LocalDate = LocalDate::now,
 ) {
-    suspend operator fun invoke(asked: String): AskResult {
+    /**
+     * [said] may mix English with Telugu, Hindi, Tamil or Kannada, in Latin letters or their own script.
+     * It is read into English first; if that finds nothing, the words as said are tried too.
+     */
+    suspend operator fun invoke(said: String): AskResult {
+        val norm = QueryNormalizer.normalize(said)
+        if (!norm.changed) return ask(said)
+        val english = ask(norm.english).copy(understood = norm.english)
+        if (english.answer !is Answer.NotFound) return english
+        val asSaid = ask(said)
+        return if (asSaid.answer is Answer.NotFound) english else asSaid.copy(understood = null)
+    }
+
+    private suspend fun ask(asked: String): AskResult {
         val started = nowMs()
         val me = profile()
         val topic = FollowUp.topic(asked)

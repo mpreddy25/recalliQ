@@ -23,9 +23,17 @@
     <!-- Privacy → Sources, each off until the user switches it on. Read on the phone, never sent anywhere. -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <uses-permission android:name="android.permission.READ_SMS" />
+    <!-- Voice questions, recognised on the phone. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
     <!-- To find an app that opens a file, and the chat or mail app a message came from. -->
     <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:mimeType="*/*" />

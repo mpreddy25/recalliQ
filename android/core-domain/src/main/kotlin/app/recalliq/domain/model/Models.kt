@@ -90,6 +90,8 @@ data class AskResult(
     val tip: String? = null,
     /** The kind of question, for remembering which answer the user prefers. */
     val topic: String? = null,
+    /** The question as understood in English, when it was asked in Telugu, Hindi or a mix. */
+    val understood: String? = null,
 )
 
 data class Choice(val label: String, val answer: Answer.Exact)

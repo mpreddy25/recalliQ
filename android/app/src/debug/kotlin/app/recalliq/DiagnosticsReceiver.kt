@@ -56,6 +56,19 @@ class DiagnosticsReceiver : BroadcastReceiver() {
         Log.i(TAG, "profile name words=${owner.size} family=${profile.family.size}")
         if (intent0?.getBooleanExtra("open", false) == true) { openCheck(); return }
         if (intent0?.getBooleanExtra("quick", false) == true) { quick(); return }
+        if (intent0?.getBooleanExtra("voice", false) == true) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                app.recalliq.ui.ask.Voice(ctx).report { installed, supported ->
+                    Log.i(TAG, "speech onDevice=${android.speech.SpeechRecognizer.isOnDeviceRecognitionAvailable(ctx)} installed=$installed supportedOffline=${supported.filter { it.endsWith("-IN") || it.length == 2 }}")
+                }
+            }
+            for (q in listOf("naa current bill eppudu kattali", "mera aadhar number kya hai", "naa bharya phone number", "నా పాన్ కార్డ్ నంబర్")) {
+                val r = ask(q)
+                Log.i(TAG, "mixed answer=${r.answer.javaClass.simpleName} understood=${r.understood != null}")
+            }
+            kotlinx.coroutines.delay(3000)
+            return
+        }
         val offers = app.recalliq.domain.answer.OfferTracker.all(repository.ofKind(ItemKind.OFFER, 2000), java.time.LocalDate.now())
         val bills = app.recalliq.domain.answer.BillTracker.all(repository.ofKind(ItemKind.BILL, 2000) + repository.ofKind(ItemKind.RECEIPT, 2000), java.time.LocalDate.now())
         Log.i(TAG, "bills merged=${bills.size} byStatus=${bills.groupingBy { it.status }.eachCount()} byType=${bills.groupingBy { it.category }.eachCount()} bySource=${bills.groupingBy { it.item.source }.eachCount()}")

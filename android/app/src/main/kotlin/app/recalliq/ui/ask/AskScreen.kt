@@ -73,6 +73,7 @@ fun AskScreen(onOpenItem: (id: String, highlight: String?) -> Unit, vm: AskViewM
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let(vm::importImage) }
     // Back clears a question or answer first; on the empty Ask home it leaves the app as usual.
     BackHandler(enabled = state.query.isNotEmpty() || state.result != null) { vm.clear() }
+    val voice = rememberVoice()
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
@@ -96,11 +97,15 @@ fun AskScreen(onOpenItem: (id: String, highlight: String?) -> Unit, vm: AskViewM
             trailingIcon = {
                 Row {
                     if (state.query.isNotEmpty()) IconButton(onClick = vm::clear) { Icon(Icons.Filled.Clear, "Clear") }
+                    MicButton(voice, onPartial = vm::onQueryChange, onFinal = { vm.submit(it) })
                     IconButton(onClick = { vm.submit() }) { Icon(Icons.Filled.Search, "Ask") }
                 }
             },
         )
-        // Voice input (Android on-device SpeechRecognizer) is added in phase 5.
+        VoiceBar(voice)
+        state.result?.understood?.let { u ->
+            Text("Understood as: $u", Modifier.clickable { vm.onQueryChange(u) }, style = MaterialTheme.typography.bodySmall, color = Teal)
+        }
 
         FilledTonalButton(onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
             Icon(Icons.Filled.Add, null)
@@ -117,14 +122,25 @@ fun AskScreen(onOpenItem: (id: String, highlight: String?) -> Unit, vm: AskViewM
                 SUGGESTIONS.forEach { AssistChip(onClick = { vm.submit(it) }, label = { Text(it) }) }
             }
         } else {
-            AnswerCard(result, onOpenItem, vm)
+            AnswerCard(result, onOpenItem, vm, voice)
         }
     }
 }
 
+/** What read-aloud says: the answer's sentence, or the follow-up question. */
+private fun spoken(a: Answer): String? = when (a) {
+    is Answer.Exact -> a.sentence
+    is Answer.Best -> a.best.sentence
+    is Answer.Several -> a.answers.firstOrNull()?.sentence
+    is Answer.Choose -> a.question
+    is Answer.WhoIs -> a.question
+    is Answer.Generated -> a.text
+    else -> null
+}
+
 /** The Answer view: the answer first, then the exact source to tap through to. */
 @Composable
-private fun AnswerCard(result: AskResult, onOpenItem: (String, String?) -> Unit, vm: AskViewModel) {
+private fun AnswerCard(result: AskResult, onOpenItem: (String, String?) -> Unit, vm: AskViewModel, voice: Voice) {
     val engine = when (result.engine) {
         AnswerEngineKind.FAST_PATH -> "fast path, no model"
         AnswerEngineKind.SLM_GPU -> "on-device model, GPU"
@@ -133,6 +149,7 @@ private fun AnswerCard(result: AskResult, onOpenItem: (String, String?) -> Unit,
     }
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            spoken(result.answer)?.let { s -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { SpeakButton(voice, s) } }
             when (val a = result.answer) {
                 Answer.NotFound -> {
                     Text("Not found", style = MaterialTheme.typography.titleLarge)
