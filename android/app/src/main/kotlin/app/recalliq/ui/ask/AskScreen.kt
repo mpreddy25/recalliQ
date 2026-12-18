@@ -1,5 +1,6 @@
 package app.recalliq.ui.ask
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -20,6 +21,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
@@ -68,6 +70,8 @@ private val SUGGESTIONS = listOf(
 fun AskScreen(onOpenItem: (id: String, highlight: String?) -> Unit, vm: AskViewModel = hiltViewModel()) {
     val state by vm.state.collectAsStateWithLifecycle()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let(vm::importImage) }
+    // Back clears a question or answer first; on the empty Ask home it leaves the app as usual.
+    BackHandler(enabled = state.query.isNotEmpty() || state.result != null) { vm.clear() }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
@@ -88,7 +92,12 @@ fun AskScreen(onOpenItem: (id: String, highlight: String?) -> Unit, vm: AskViewM
             singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { vm.submit() }),
-            trailingIcon = { IconButton(onClick = { vm.submit() }) { Icon(Icons.Filled.Search, "Ask") } },
+            trailingIcon = {
+                Row {
+                    if (state.query.isNotEmpty()) IconButton(onClick = vm::clear) { Icon(Icons.Filled.Clear, "Clear") }
+                    IconButton(onClick = { vm.submit() }) { Icon(Icons.Filled.Search, "Ask") }
+                }
+            },
         )
         // Voice input (Android on-device SpeechRecognizer) is added in phase 5.
 

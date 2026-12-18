@@ -59,6 +59,9 @@ class AskViewModel @Inject constructor(
 
     fun onQueryChange(q: String) = _state.update { it.copy(query = q) }
 
+    /** Back to the Ask home: empty box, no answer. */
+    fun clear() = _state.update { it.copy(query = "", result = null, status = null) }
+
     fun submit(question: String = _state.value.query) {
         if (question.isBlank()) return
         _state.update { it.copy(query = question, busy = true) }
