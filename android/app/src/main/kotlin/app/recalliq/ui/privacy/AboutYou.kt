@@ -70,7 +70,8 @@ class AboutYouViewModel @Inject constructor(
         val clean = state.value.profile.let { p ->
             p.copy(name = p.name.trim(), family = p.family.map { FamilyMember(it.relation.trim(), it.name.trim()) }.filter { it.name.isNotEmpty() })
         }
-        store.save(clean)
+        // Keep what was learned meanwhile (taught words, picks): only name and family change here.
+        store.save(store.load().copy(name = clean.name, family = clean.family))
         state.update { it.copy(profile = clean, saved = true) }
     }
 }

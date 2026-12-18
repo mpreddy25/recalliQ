@@ -9,6 +9,11 @@ import app.recalliq.data.privacy.NetworkProof
 import app.recalliq.domain.model.AskResult
 import app.recalliq.domain.model.SourceKind
 import app.recalliq.domain.port.OcrEngine
+import app.recalliq.domain.answer.FollowUp
+import app.recalliq.domain.model.FamilyMember
+import app.recalliq.domain.model.ItemKind
+import app.recalliq.domain.port.MemoryRepository
+import app.recalliq.domain.port.ProfileStore
 import app.recalliq.domain.port.RawItem
 import app.recalliq.domain.usecase.AskQuestionUseCase
 import app.recalliq.domain.usecase.IngestItemUseCase
@@ -42,7 +47,33 @@ class AskViewModel @Inject constructor(
     private val ocr: OcrEngine,
     private val bench: BenchmarkRecorder,
     private val proof: NetworkProof,
+    private val profiles: ProfileStore,
+    private val repository: MemoryRepository,
 ) : ViewModel() {
+
+    /** Picked a choice for a follow-up question: remembered for that kind of question, on this phone. */
+    fun pick(topic: String, label: String) = viewModelScope.launch { profiles.save(FollowUp.picked(profiles.load(), topic, label)) }
+
+    /** "Not right?" → this item: it leads next time this kind of question is asked. */
+    fun correct(topic: String, itemId: String) = viewModelScope.launch { profiles.save(FollowUp.picked(profiles.load(), topic, "item:$itemId")) }
+
+    /** "Who is chinnanna?" answered with a name or a relation: saved, then the question is asked again. */
+    fun teach(term: String, target: String) = viewModelScope.launch {
+        val p = profiles.load()
+        profiles.save(p.copy(aliases = p.aliases + (term.lowercase() to target.trim())))
+        submit()
+    }
+
+    suspend fun family(): List<FamilyMember> = profiles.load().family
+
+    private var contactNames: List<String>? = null
+
+    /** Saved contact names that start with what is typed, for the "Who is …?" box. */
+    suspend fun suggest(typed: String): List<String> {
+        if (typed.length < 2) return emptyList()
+        val names = contactNames ?: withContext(Dispatchers.Default) { repository.ofKind(ItemKind.CONTACT, 5000).map { it.title }.distinct() }.also { contactNames = it }
+        return names.filter { n -> n.split(' ').any { it.startsWith(typed, ignoreCase = true) } }.take(6)
+    }
 
     private val _state = MutableStateFlow(AskUiState())
     val state: StateFlow<AskUiState> = _state

@@ -32,6 +32,12 @@ object PeopleInQuestion {
     fun rewrite(question: String, profile: Profile): Rewrite {
         var q = question
         var missing = false
+        // Words the user taught come first: "chinnanna" may be a younger brother in one family, an uncle in another.
+        for ((term, target) in profile.aliases) {
+            val regex = Regex("""(?i)(?<![\p{L}\p{M}])(?:(?:my|naa|na|నా)\s+)?${Regex.escape(term)}(?:'s|s'|’s|\s*(?:yokka|gari|ది|గారి))?(?![\p{L}\p{M}])""")
+            if (!regex.containsMatchIn(q)) continue
+            q = q.replace(regex, target.removePrefix(RELATION_PREFIX).let { if (target.startsWith(RELATION_PREFIX)) "my $it" else it })
+        }
         for ((relation, words) in RELATIONS) {
             // Telugu script has no \b word edges, so its words are matched between spaces or ends.
             val regex = Regex("""(?i)(?<![\p{L}\p{M}])(?:(?:my|naa|na|నా)\s+)?(?:${words.joinToString("|")})(?:'s|s'|’s|\s*(?:yokka|ది|గారి))?(?![\p{L}\p{M}])""")
@@ -45,6 +51,9 @@ object PeopleInQuestion {
         }
         return Rewrite(q, missing)
     }
+
+    /** An alias that points at a relation rather than a name: "relation:brother". */
+    const val RELATION_PREFIX = "relation:"
 
     const val TIP = "Add your name and family in Privacy → About you for better answers."
 }

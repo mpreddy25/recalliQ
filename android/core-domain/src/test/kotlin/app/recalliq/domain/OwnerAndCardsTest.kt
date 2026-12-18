@@ -54,6 +54,8 @@ class OwnerAndCardsTest {
         val all = when (val a = result.answer) {
             is Answer.Several -> a.answers
             is Answer.Best -> listOf(a.best) + a.others
+            // Two people's PAN cards and no name to go by: "Whose card?"
+            is Answer.Choose -> a.choices.map { it.answer }
             else -> error("unexpected $a")
         }
         assertTrue(all.none { it.item.id == "offer" })

@@ -3,6 +3,7 @@ package app.recalliq.domain.usecase
 import app.recalliq.domain.answer.FastPathAnswerer
 import app.recalliq.domain.answer.OfferTracker
 import app.recalliq.domain.answer.BillTracker
+import app.recalliq.domain.answer.FollowUp
 import java.time.LocalDate
 import app.recalliq.domain.answer.PeopleInQuestion
 import app.recalliq.domain.model.Answer
@@ -38,6 +39,26 @@ class AskQuestionUseCase(
 ) {
     suspend operator fun invoke(asked: String): AskResult {
         val started = nowMs()
+        val me = profile()
+        val topic = FollowUp.topic(asked)
+        val (result, resolved) = answer(asked, started, me)
+        // Several people or accounts: ask which, or use the one picked before. Unknown "chinnanna": ask who.
+        var a = FollowUp.apply(result.answer, asked, topic, me, resolved)
+        if (a is Answer.NotFound || a is Answer.Mentions) {
+            FollowUp.unknownPerson(asked, me) { term -> result.hits.any { h -> h.item.kind == ItemKind.CONTACT && h.item.title.contains(term, ignoreCase = true) } }
+                ?.let { a = Answer.WhoIs(it, "Who is $it?") }
+        }
+        return result.copy(answer = a, topic = topic, tip = result.tip.takeIf { a !is Answer.WhoIs })
+    }
+
+    /** The answer, and the question with names put in for "my", "my wife" and taught words. */
+    private suspend fun answer(asked: String, started: Long, me: Profile): Pair<AskResult, String> {
+        var resolved = asked
+        val r = answerFor(asked, started, me) { resolved = it }
+        return r to resolved
+    }
+
+    private suspend fun answerFor(asked: String, started: Long, me: Profile, onResolved: (String) -> Unit): AskResult {
         // "When is my electricity bill due?": the latest bill per biller and account, paid or not.
         if (BillTracker.asks(asked)) {
             val bills = BillTracker.all(repository.ofKind(ItemKind.BILL, MAX_OFFERS) + repository.ofKind(ItemKind.RECEIPT, MAX_OFFERS), today())
@@ -49,8 +70,9 @@ class AskQuestionUseCase(
             if (offers.isNotEmpty()) return AskResult(OfferTracker.answer(asked, offers), emptyList(), nowMs() - started, AnswerEngineKind.FAST_PATH)
         }
         // "My PAN", "my wife's Aadhaar": put the names from About you in their place.
-        val rewrite = if (FastPathAnswerer.isPersonQuestion(asked)) PeopleInQuestion.rewrite(asked, profile()) else null
+        val rewrite = if (FastPathAnswerer.isPersonQuestion(asked) || me.aliases.keys.any { asked.contains(it, ignoreCase = true) }) PeopleInQuestion.rewrite(asked, me) else null
         val question = rewrite?.query ?: asked
+        onResolved(question)
         val tip = PeopleInQuestion.TIP.takeIf { rewrite?.missingProfile == true }
         val vector = embedder.embed(question)
         val ranked = ranker.rank(repository.candidates(question), vector, question, limit = MAX_HITS)
@@ -68,7 +90,9 @@ class AskQuestionUseCase(
         }
         val context = hits.take(MAX_CONTEXT_ITEMS).map { it.item }
         val text = try {
-            slm.answer(question, context).fold(StringBuilder()) { sb, token -> sb.append(token) }.toString().trim()
+            // What the user taught, as short notes, so the model reads "chinnanna" the way this family does.
+            val notes = me.aliases.entries.take(MAX_NOTES).joinToString(" ") { (k, v) -> "Note: \"$k\" means ${v.removePrefix(PeopleInQuestion.RELATION_PREFIX)}." }
+            slm.answer(if (notes.isEmpty()) question else "$question\n$notes", context).fold(StringBuilder()) { sb, token -> sb.append(token) }.toString().trim()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -116,5 +140,6 @@ class AskQuestionUseCase(
         const val MAX_HITS = 50
         const val MAX_CARDS = 500
         const val MAX_OFFERS = 2000
+        const val MAX_NOTES = 10
     }
 }

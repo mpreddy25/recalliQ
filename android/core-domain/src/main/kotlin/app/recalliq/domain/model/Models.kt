@@ -43,6 +43,15 @@ data class MemoryItem(
 data class Hit(val item: MemoryItem, val coverage: Double, val score: Double)
 
 sealed interface Answer {
+    /**
+     * Several people, accounts or connections fit: ask which. [preselected] is the one the user picked
+     * before, shown straight away with a way to change it.
+     */
+    data class Choose(val question: String, val choices: List<Choice>, val topic: String, val preselected: Int? = null) : Answer
+
+    /** A word in the question that names someone ReCalliQ does not know yet, such as "chinnanna". */
+    data class WhoIs(val term: String, val question: String) : Answer
+
     /** Nothing on the phone matches well enough. We say so instead of guessing. */
     data object NotFound : Answer
 
@@ -79,9 +88,23 @@ data class AskResult(
     val engine: AnswerEngineKind,
     /** A one-line suggestion shown under the answer, such as adding your name in About you. */
     val tip: String? = null,
+    /** The kind of question, for remembering which answer the user prefers. */
+    val topic: String? = null,
 )
 
+data class Choice(val label: String, val answer: Answer.Exact)
+
 /** Who "my", "me" and "my wife" are. Set by the user in Privacy → About you; stored encrypted on the phone. */
-data class Profile(val name: String = "", val family: List<FamilyMember> = emptyList())
+data class Profile(
+    val name: String = "",
+    val family: List<FamilyMember> = emptyList(),
+    /** Words the user taught: "chinnanna" → "Ravi Kumar", or "relation:brother". They win over built-in relation words. */
+    val aliases: Map<String, String> = emptyMap(),
+    /** Choices the user made, by kind of question: "bill electricity" → the connection picked. */
+    val picks: Map<String, Pick> = emptyMap(),
+)
+
+/** [key] is a choice label ("••4521 · Ravi Kumar") or "item:<id>" for "Not right?"; [count] times picked. */
+data class Pick(val key: String, val count: Int = 1)
 
 data class FamilyMember(val relation: String, val name: String)

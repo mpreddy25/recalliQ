@@ -169,6 +169,7 @@ fun PrivacyScreen(vm: PrivacyViewModel = hiltViewModel()) {
         Section("About you") { AboutYou() }
         Section("Your files") { FileIndexing(vm) }
         Section("Sources") { Sources() }
+        Section("What ReCalliQ learned") { Learned() }
         Section("On-device AI") {
             Line("Items indexed", s.itemCount.toString())
             Line("Text reading", "ML Kit, bundled model")

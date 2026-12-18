@@ -117,14 +117,14 @@ fun AskScreen(onOpenItem: (id: String, highlight: String?) -> Unit, vm: AskViewM
                 SUGGESTIONS.forEach { AssistChip(onClick = { vm.submit(it) }, label = { Text(it) }) }
             }
         } else {
-            AnswerCard(result, onOpenItem)
+            AnswerCard(result, onOpenItem, vm)
         }
     }
 }
 
 /** The Answer view: the answer first, then the exact source to tap through to. */
 @Composable
-private fun AnswerCard(result: AskResult, onOpenItem: (String, String?) -> Unit) {
+private fun AnswerCard(result: AskResult, onOpenItem: (String, String?) -> Unit, vm: AskViewModel) {
     val engine = when (result.engine) {
         AnswerEngineKind.FAST_PATH -> "fast path, no model"
         AnswerEngineKind.SLM_GPU -> "on-device model, GPU"
@@ -139,8 +139,10 @@ private fun AnswerCard(result: AskResult, onOpenItem: (String, String?) -> Unit)
                     Text("Nothing saved on this phone matches that. ReCalliQ doesn't guess.")
                 }
                 is Answer.Exact -> ExactAnswer(a, onOpenItem)
+                is Answer.Choose -> ChooseAnswer(a, onOpenItem, vm)
+                is Answer.WhoIs -> WhoIsAnswer(a, vm)
                 is Answer.Best -> {
-                    ExactAnswer(a.best, onOpenItem)
+                    NotRight(a.best, a.others, result.topic, onOpenItem, vm)
                     if (a.others.isNotEmpty()) {
                         var open by remember(a) { mutableStateOf(false) }
                         TextButton(onClick = { open = !open }) {
@@ -160,7 +162,7 @@ private fun AnswerCard(result: AskResult, onOpenItem: (String, String?) -> Unit)
                 }
                 is Answer.Several -> {
                     // The newest answer; the rest one tap away.
-                    ExactAnswer(a.answers.first(), onOpenItem)
+                    NotRight(a.answers.first(), a.answers.drop(1), result.topic, onOpenItem, vm)
                     val rest = a.answers.drop(1)
                     if (rest.isNotEmpty()) {
                         var more by remember(a) { mutableStateOf(false) }
@@ -189,7 +191,7 @@ private fun AnswerCard(result: AskResult, onOpenItem: (String, String?) -> Unit)
 
 /** Just the answer: a short label, the value, and Copy / Open / Share. The file's text stays on its own screen. */
 @Composable
-private fun ExactAnswer(a: Answer.Exact, onOpenItem: (String, String?) -> Unit) {
+internal fun ExactAnswer(a: Answer.Exact, onOpenItem: (String, String?) -> Unit) {
     val from = if (a.label.contains(" from ")) a.label else "${a.label} · from ${a.item.title}"
     Text(from, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     AnswerValue(a.value, a.item)

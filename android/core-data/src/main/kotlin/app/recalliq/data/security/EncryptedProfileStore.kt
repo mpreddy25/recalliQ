@@ -4,6 +4,7 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import app.recalliq.domain.model.FamilyMember
+import app.recalliq.domain.model.Pick
 import app.recalliq.domain.model.Profile
 import app.recalliq.domain.port.ProfileStore
 import kotlinx.coroutines.Dispatchers
@@ -45,12 +46,17 @@ class EncryptedProfileStore(private val context: Context) : ProfileStore {
     private fun file() = File(context.noBackupFilesDir, FILE_NAME)
 
     private fun toJson(p: Profile) = JSONObject().put("name", p.name)
-        .put("family", JSONArray(p.family.map { JSONObject().put("relation", it.relation).put("name", it.name) })).toString()
+        .put("family", JSONArray(p.family.map { JSONObject().put("relation", it.relation).put("name", it.name) }))
+        .put("aliases", JSONObject(p.aliases as Map<*, *>))
+        .put("picks", JSONObject().also { o -> p.picks.forEach { (k, v) -> o.put(k, JSONObject().put("key", v.key).put("count", v.count)) } })
+        .toString()
 
     private fun fromJson(s: String): Profile {
         val o = JSONObject(s)
         val family = o.optJSONArray("family") ?: JSONArray()
-        return Profile(o.optString("name"), (0 until family.length()).map { family.getJSONObject(it) }.map { FamilyMember(it.optString("relation"), it.optString("name")) })
+        val aliases = o.optJSONObject("aliases")?.let { a -> a.keys().asSequence().associateWith { a.optString(it) } }.orEmpty()
+        val picks = o.optJSONObject("picks")?.let { a -> a.keys().asSequence().associateWith { k -> a.getJSONObject(k).let { Pick(it.optString("key"), it.optInt("count", 1)) } } }.orEmpty()
+        return Profile(o.optString("name"), (0 until family.length()).map { family.getJSONObject(it) }.map { FamilyMember(it.optString("relation"), it.optString("name")) }, aliases, picks)
     }
 
     private fun key(): SecretKey {
