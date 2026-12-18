@@ -348,8 +348,9 @@ Every source is a separate `SourceConnector`, can be switched off on its own, an
 
 Reading, indexing, search and answers never use the network, so everything except downloads works in Airplane Mode. Three things keep it that way:
 
-- `ModelDownloadWorker` is the only network code. It runs when the user taps Download, over Wi-Fi unless they allow mobile data, resumes after a break, and checks size and SHA-256 before installing.
-- `network_security_config.xml` trusts only the model host (Hugging Face), so connections from any library to other servers fail.
+- `ModelDownloadWorker` downloads the language model. It runs when the user taps Download, over Wi-Fi unless they allow mobile data, resumes after a break, and checks size and SHA-256 before installing.
+- `LanguagePacks` downloads ML Kit translation packs (~30 MB each, for whole questions written in Telugu, Hindi and other scripts) through ML Kit's `RemoteModelManager`, only when the user taps Download in Privacy → Languages or under an answer; Wi-Fi unless they allow mobile data. Translating runs offline. ML Kit Language ID is bundled.
+- `network_security_config.xml` trusts only the download hosts: Hugging Face (`huggingface.co`, `hf.co`) for the language model, and Google's ML Kit model servers (`dl.google.com`, `*.gvt1.com`) for translation packs. Connections from any library to other servers fail.
 - ML Kit's usage reporting to Google is removed in the manifest.
 
 The Privacy screen shows bytes sent and received since launch. The catalog (`ModelCatalog`) lists only models that download without an account: Qwen3 0.6B for Standard and Gemma 4 E2B for Plus. The **Import a model file** picker and `adb push` still work. Without a model, the app answers from the fast path. In-app updates will follow the same rule.

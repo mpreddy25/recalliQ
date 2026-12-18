@@ -16,6 +16,7 @@ import app.recalliq.domain.port.AnswerEngine
 import app.recalliq.domain.port.Embedder
 import app.recalliq.domain.port.LlmBackend
 import app.recalliq.domain.port.MemoryRepository
+import app.recalliq.domain.port.QueryTranslator
 import app.recalliq.domain.search.HybridRanker
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.fold
@@ -37,6 +38,7 @@ class AskQuestionUseCase(
     private val profile: suspend () -> Profile = { Profile() },
     private val dismissedOffers: suspend () -> Set<String> = { emptySet() },
     private val today: () -> LocalDate = LocalDate::now,
+    private val translator: QueryTranslator? = null,
 ) {
     /**
      * [said] may mix English with Telugu, Hindi, Tamil or Kannada, in Latin letters or their own script.
@@ -44,6 +46,21 @@ class AskQuestionUseCase(
      */
     suspend operator fun invoke(said: String): AskResult {
         val norm = QueryNormalizer.normalize(said)
+        // A whole sentence in Telugu (or another script) the word table does not cover: translate it.
+        if (norm.needsTranslation && translator != null) {
+            when (val t = translator.toEnglish(said)) {
+                is QueryTranslator.Result.English -> {
+                    val english = QueryNormalizer.normalize(t.text).english.ifBlank { t.text }
+                    val r = ask(english)
+                    if (r.answer !is Answer.NotFound || !norm.changed) return r.copy(understood = english)
+                }
+                is QueryTranslator.Result.NeedsPack -> {
+                    val r = if (norm.changed) ask(norm.english).copy(understood = norm.english) else ask(said)
+                    return r.copy(needsLanguagePack = t.language)
+                }
+                QueryTranslator.Result.Unavailable -> Unit
+            }
+        }
         if (!norm.changed) return ask(said)
         val english = ask(norm.english).copy(understood = norm.english)
         if (english.answer !is Answer.NotFound) return english

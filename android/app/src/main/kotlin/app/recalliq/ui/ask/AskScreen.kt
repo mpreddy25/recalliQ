@@ -106,6 +106,7 @@ fun AskScreen(onOpenItem: (id: String, highlight: String?) -> Unit, vm: AskViewM
         state.result?.understood?.let { u ->
             Text("Understood as: $u", Modifier.clickable { vm.onQueryChange(u) }, style = MaterialTheme.typography.bodySmall, color = Teal)
         }
+        state.result?.needsLanguagePack?.let { app.recalliq.language.NeedsPackPrompt(it) }
 
         FilledTonalButton(onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
             Icon(Icons.Filled.Add, null)

@@ -55,6 +55,10 @@ dependencies {
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.material.icons)
     implementation(libs.androidx.compose.material.icons.extended)
+    // Whole Indian-language sentences into English on the phone. Language ID is bundled; translation
+    // packs (~30 MB) download only when the user taps Download; translating needs no network.
+    implementation(libs.mlkit.translate)
+    implementation(libs.mlkit.language.id)
     debugImplementation(libs.androidx.compose.ui.tooling)
 
     implementation(libs.hilt.android)

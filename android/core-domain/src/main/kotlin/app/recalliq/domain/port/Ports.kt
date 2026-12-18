@@ -95,3 +95,17 @@ interface AnswerEngine {
     /** Free the model's memory. Called after the idle timeout. */
     suspend fun unload()
 }
+
+/**
+ * Whole sentences in an Indian script into English, on the phone. Language packs are downloaded only
+ * when the user taps Download; translating itself needs no network.
+ */
+interface QueryTranslator {
+    sealed interface Result {
+        data class English(val text: String) : Result
+        /** The sentence is in [language] (an ISO code such as "te"), whose pack is not on the phone yet. */
+        data class NeedsPack(val language: String) : Result
+        data object Unavailable : Result
+    }
+    suspend fun toEnglish(text: String): Result
+}

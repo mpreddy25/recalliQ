@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  The app may only talk to the model host. Every other server fails the TLS handshake because the
+  The app may only talk to the model hosts: Hugging Face for the language model, and Google's
+  download servers for ML Kit translation packs the user chooses to download. Every other server fails the TLS handshake because the
   base config trusts no certificate authority, so a bundled library cannot send anything out.
 -->
 <network-security-config>
@@ -10,6 +11,9 @@
     <domain-config cleartextTrafficPermitted="false">
         <domain includeSubdomains="true">huggingface.co</domain>
         <domain includeSubdomains="true">hf.co</domain>
+        <!-- ML Kit translation packs (downloaded only when the user taps Download). -->
+        <domain includeSubdomains="true">dl.google.com</domain>
+        <domain includeSubdomains="true">gvt1.com</domain>
         <trust-anchors>
             <certificates src="system" />
         </trust-anchors>

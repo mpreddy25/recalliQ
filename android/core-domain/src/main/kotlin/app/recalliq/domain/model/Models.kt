@@ -92,6 +92,8 @@ data class AskResult(
     val topic: String? = null,
     /** The question as understood in English, when it was asked in Telugu, Hindi or a mix. */
     val understood: String? = null,
+    /** The question's language needs its translation pack (ISO code), offered as a Download. */
+    val needsLanguagePack: String? = null,
 )
 
 data class Choice(val label: String, val answer: Answer.Exact)

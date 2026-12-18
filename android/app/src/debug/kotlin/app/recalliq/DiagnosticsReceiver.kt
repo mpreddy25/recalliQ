@@ -62,9 +62,9 @@ class DiagnosticsReceiver : BroadcastReceiver() {
                     Log.i(TAG, "speech onDevice=${android.speech.SpeechRecognizer.isOnDeviceRecognitionAvailable(ctx)} installed=$installed supportedOffline=${supported.filter { it.endsWith("-IN") || it.length == 2 }}")
                 }
             }
-            for (q in listOf("naa current bill eppudu kattali", "mera aadhar number kya hai", "naa bharya phone number", "నా పాన్ కార్డ్ నంబర్")) {
+            for (q in listOf("naa current bill eppudu kattali", "mera aadhar number kya hai", "naa bharya phone number", "నా పాన్ కార్డ్ నంబర్", "నా స్నేహితుని పెళ్ళి ఆహ్వానం ఎక్కడ ఉంది")) {
                 val r = ask(q)
-                Log.i(TAG, "mixed answer=${r.answer.javaClass.simpleName} understood=${r.understood != null}")
+                Log.i(TAG, "mixed answer=${r.answer.javaClass.simpleName} understood=${r.understood != null} needsPack=${r.needsLanguagePack != null}")
             }
             kotlinx.coroutines.delay(3000)
             return

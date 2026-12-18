@@ -1,5 +1,7 @@
 package app.recalliq.ui.privacy
 
+import app.recalliq.language.LanguagePacksSection
+
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -158,7 +160,7 @@ fun PrivacyScreen(vm: PrivacyViewModel = hiltViewModel()) {
 
         Section("Privacy") {
             Line("Works in Airplane Mode", "Yes. Search, text reading and answers run on the phone", good = true)
-            Line("Internet used for", "Model downloads you start")
+            Line("Internet used for", "Model and language-pack downloads you start")
             Line("Your data uploaded", "Never", good = true)
             Line("Downloaded since launch", formatBytes(s.bytesReceived))
             Line("Sent since launch", formatBytes(s.bytesSent) + if (s.bytesSent > 0) " (download requests only)" else "")
@@ -170,6 +172,7 @@ fun PrivacyScreen(vm: PrivacyViewModel = hiltViewModel()) {
         Section("Your files") { FileIndexing(vm) }
         Section("Sources") { Sources() }
         Section("What ReCalliQ learned") { Learned() }
+        Section("Languages") { LanguagePacksSection() }
         Section("On-device AI") {
             Line("Items indexed", s.itemCount.toString())
             Line("Text reading", "ML Kit, bundled model")
