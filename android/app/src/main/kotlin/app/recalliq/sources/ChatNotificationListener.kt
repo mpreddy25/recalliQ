@@ -33,7 +33,8 @@ class ChatNotificationListener : NotificationListenerService() {
         // A conversation notification lists its messages; take the newest, the one that just arrived.
         val messages = extras.getParcelableArray(Notification.EXTRA_MESSAGES)
             ?.mapNotNull { (it as? android.os.Bundle)?.getCharSequence("text")?.toString() }
-        val text = (messages?.lastOrNull() ?: extras.getCharSequence(Notification.EXTRA_TEXT)?.toString())?.trim().orEmpty()
+        val text = (messages?.lastOrNull() ?: extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()
+            ?: extras.getCharSequence(Notification.EXTRA_TEXT)?.toString())?.trim().orEmpty()
         if (title.isEmpty() || text.isEmpty() || PLACEHOLDER.containsMatchIn(text) || PLACEHOLDER.containsMatchIn(title)) return
         val id = "${sbn.packageName}-${(title + text).hashCode()}-${sbn.postTime / 60_000}"
         scope.launch { sources.addMessage(id, sbn.postTime, "$app message from $title\n$text") }
@@ -51,6 +52,10 @@ class ChatNotificationListener : NotificationListenerService() {
             "org.telegram.messenger" to "Telegram",
             "org.thoughtcrime.securesms" to "Signal",
             "com.google.android.apps.messaging" to "Messages",
+            // Email: the sender, subject and preview shown in the notification, for bills and offers.
+            "com.google.android.gm" to "Gmail",
+            "com.microsoft.office.outlook" to "Outlook",
+            "com.yahoo.mobile.client.android.mail" to "Yahoo Mail",
         )
         /** Notifications that are not a message: counts, call alerts, backups, "checking for new messages". */
         val PLACEHOLDER = Regex(

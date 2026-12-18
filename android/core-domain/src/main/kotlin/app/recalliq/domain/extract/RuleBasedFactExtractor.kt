@@ -107,8 +107,18 @@ class RuleBasedFactExtractor : FactExtractor {
                 facts.replaceAll { if (it.key == "phone" || it.key == "email") it.copy(holder = it.holder ?: person) else it }
             }
         }
-        // Coupons and offers, unless the text is a card, a ticket or a Wi-Fi note.
+        // Bills to pay and payments that settle them, from messages, screenshots and PDFs.
         if (card == null && !paymentCard && kind != ItemKind.TRAVEL && kind != ItemKind.WIFI) {
+            val bill = Bills.facts(text)
+            if (bill.any { it.key == Bills.BILLER }) {
+                facts += bill
+                val paid = bill.any { it.key == Bills.PAID }
+                if (kind == null || kind == ItemKind.BILL) kind = if (paid) ItemKind.RECEIPT else ItemKind.BILL
+                if (!paid && (title == null || title == "Bill")) title = bill.first { it.key == Bills.BILLER }.value + " bill"
+            }
+        }
+        // Coupons and offers, unless the text is a card, a ticket, a Wi-Fi note or a bill.
+        if (card == null && !paymentCard && kind != ItemKind.TRAVEL && kind != ItemKind.WIFI && facts.none { it.key == Bills.BILLER }) {
             val offer = Offers.facts(text, fallbackMerchant = place.takeIf { it.length <= 30 })
             val name = listOf(Offers.MERCHANT, Offers.PRODUCT, Offers.PARTNER).firstNotNullOfOrNull { k -> offer.firstOrNull { it.key == k }?.value }
             if (name != null && offer.any { it.key == Offers.CODE || it.key == Offers.BENEFIT }) {
@@ -168,7 +178,7 @@ class RuleBasedFactExtractor : FactExtractor {
 
     companion object {
         /** Raise when the rules change, so stored items are read again (IngestItemUseCase.refreshFacts). */
-        const val VERSION = 8
+        const val VERSION = 9
         /** A name that appears on an ID card as the holder's father, husband or guardian. */
         const val RELATIVE = "relative"
         private const val MAX_PER_KEY = 30

@@ -39,10 +39,26 @@ object Offers {
     private val MIN_ORDER_RE = Regex("""min(?:imum)?\.?\s*(?:order|purchase|txn|transaction|spend|cart)(?:\s*value)?\s*(?:of|:)?\s*(?:₹|rs\.?\s?|inr\s?)\s?(\d[\d,]*)""", i)
     private const val MONTHS = "jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t|tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?"
     private val UNTIL = """(?:valid\s*(?:till|until|upto|up to|thru|through|by|before)|expires?\s*(?:on|by)?|expiring\s*(?:on)?|use\s*(?:it\s*)?(?:by|before)|offer\s*ends?\s*(?:on)?|ends?\s*on|last\s*date|till|until|before)\s*[:\-]?\s*"""
-    private val DATE_NUMERIC = Regex("""$UNTIL(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})""", i)
-    private val DATE_ISO = Regex("""$UNTIL(\d{4})-(\d{2})-(\d{2})""", i)
-    private val DATE_DAY_MONTH = Regex("""$UNTIL(\d{1,2})(?:st|nd|rd|th)?\s*($MONTHS)[a-z]*[,'\s]*(\d{2,4})?""", i)
-    private val DATE_MONTH_DAY = Regex("""$UNTIL($MONTHS)[a-z]*\s*(\d{1,2})(?:st|nd|rd|th)?(?:,?\s*(\d{4}))?""", i)
+    /** A date written after [prefix], in the formats Indian messages use. Shared with [Bills]. */
+    class DateAfter(prefix: String) {
+        val numeric = Regex("""$prefix(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})""", i)
+        val isoDate = Regex("""$prefix(\d{4})-(\d{2})-(\d{2})""", i)
+        val dayMonth = Regex("""$prefix(\d{1,2})(?:st|nd|rd|th)?[\s-]*($MONTHS)[a-z]*[,'\s-]*(\d{2,4})?""", i)
+        val monthDay = Regex("""$prefix($MONTHS)[a-z]*\s*(\d{1,2})(?:st|nd|rd|th)?(?:,?\s*(\d{4}))?""", i)
+
+        /** "2026-12-31", or "--12-31" when no year is printed. */
+        fun find(text: String): String? {
+            isoDate.find(text)?.let { m -> return iso(m.groupValues[1].toInt(), m.groupValues[2].toInt(), m.groupValues[3].toInt()) }
+            numeric.find(text)?.let { m ->
+                val y = m.groupValues[3].let { if (it.length == 2) 2000 + it.toInt() else it.toInt() }
+                return iso(y, m.groupValues[2].toInt(), m.groupValues[1].toInt())
+            }
+            dayMonth.find(text)?.let { m -> return withMonth(m.groupValues[2], m.groupValues[1].toInt(), m.groupValues[3]) }
+            monthDay.find(text)?.let { m -> return withMonth(m.groupValues[1], m.groupValues[2].toInt(), m.groupValues[3]) }
+            return null
+        }
+    }
+    private val UNTIL_DATE = DateAfter(UNTIL)
     private val VALID_FOR = Regex("""valid\s*(?:for|only for)\s*(?:the\s*next\s*)?(\d{1,3})\s*(day|hour)s?""", i)
     private val TODAY = Regex("""valid\s*(?:only\s*)?(?:for\s*)?today|today only|ends tonight|ends today""", i)
 
@@ -136,13 +152,7 @@ object Offers {
     private fun tidy(s: String) = s.replace(Regex("""\s+"""), " ").replace(Regex("""(?i)\brs\.?\s?|inr\s?"""), "₹").trim()
 
     private fun expiry(text: String): String? {
-        DATE_ISO.find(text)?.let { m -> return iso(m.groupValues[1].toInt(), m.groupValues[2].toInt(), m.groupValues[3].toInt()) }
-        DATE_NUMERIC.find(text)?.let { m ->
-            val y = m.groupValues[3].let { if (it.length == 2) 2000 + it.toInt() else it.toInt() }
-            return iso(y, m.groupValues[2].toInt(), m.groupValues[1].toInt())
-        }
-        DATE_DAY_MONTH.find(text)?.let { m -> return withMonth(m.groupValues[2], m.groupValues[1].toInt(), m.groupValues[3]) }
-        DATE_MONTH_DAY.find(text)?.let { m -> return withMonth(m.groupValues[1], m.groupValues[2].toInt(), m.groupValues[3]) }
+        UNTIL_DATE.find(text)?.let { return it }
         VALID_FOR.find(text)?.let { m ->
             val n = m.groupValues[1].toInt()
             return "+${if (m.groupValues[2].lowercase() == "hour") (n + 23) / 24 else n}d"

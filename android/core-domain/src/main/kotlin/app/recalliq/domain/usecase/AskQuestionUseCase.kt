@@ -2,6 +2,7 @@ package app.recalliq.domain.usecase
 
 import app.recalliq.domain.answer.FastPathAnswerer
 import app.recalliq.domain.answer.OfferTracker
+import app.recalliq.domain.answer.BillTracker
 import java.time.LocalDate
 import app.recalliq.domain.answer.PeopleInQuestion
 import app.recalliq.domain.model.Answer
@@ -37,6 +38,11 @@ class AskQuestionUseCase(
 ) {
     suspend operator fun invoke(asked: String): AskResult {
         val started = nowMs()
+        // "When is my electricity bill due?": the latest bill per biller and account, paid or not.
+        if (BillTracker.asks(asked)) {
+            val bills = BillTracker.all(repository.ofKind(ItemKind.BILL, MAX_OFFERS) + repository.ofKind(ItemKind.RECEIPT, MAX_OFFERS), today())
+            BillTracker.answer(asked, bills)?.let { return AskResult(it, emptyList(), nowMs() - started, AnswerEngineKind.FAST_PATH) }
+        }
         // "Any Swiggy coupons?", "offers expiring this week": from the offers list, not a search.
         if (OfferTracker.asks(asked)) {
             val offers = OfferTracker.all(repository.ofKind(ItemKind.OFFER, MAX_OFFERS), today(), dismissedOffers())

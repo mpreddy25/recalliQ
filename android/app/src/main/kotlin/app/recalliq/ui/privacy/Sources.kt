@@ -55,7 +55,7 @@ fun Sources() {
     val rows = listOf(
         Triple(TextSource.CONTACTS, "Contacts", "Names, numbers, emails, birthdays. Contacts saved as Amma, Anna or Bro answer \"my brother's number\"."),
         Triple(TextSource.SMS, "SMS", "Bank, booking and offer messages. One-time passwords are never saved."),
-        Triple(TextSource.CHATS, "Chat messages", "New WhatsApp, Telegram, Signal and Messages notifications, from now on. Older chats: WhatsApp → chat → ⋮ → More → Export chat → ReCalliQ."),
+        Triple(TextSource.CHATS, "Messages & email", "New WhatsApp, Telegram, Signal, Messages, Gmail, Outlook and Yahoo Mail notifications, from now on: for bills, offers and chats. Older chats: WhatsApp → chat → ⋮ → More → Export chat → ReCalliQ. Full emails aren't read: that would need the internet."),
     )
     key(tick) {
         rows.forEach { (source, title, about) ->

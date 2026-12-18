@@ -40,6 +40,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.recalliq.domain.answer.OfferTracker
+import app.recalliq.domain.answer.BillTracker
 import app.recalliq.domain.model.ItemKind
 import app.recalliq.domain.port.MemoryRepository
 import app.recalliq.offers.OfferStore
@@ -55,6 +56,10 @@ import javax.inject.Inject
 
 @HiltViewModel
 class OffersViewModel @Inject constructor(repository: MemoryRepository, private val store: OfferStore) : ViewModel() {
+    val bills: StateFlow<List<BillTracker.Bill>> = repository.observeCount()
+        .map { BillTracker.all(repository.ofKind(ItemKind.BILL, 2000) + repository.ofKind(ItemKind.RECEIPT, 2000), LocalDate.now()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     val offers: StateFlow<List<OfferTracker.Offer>> = combine(
         repository.observeCount().map { repository.ofKind(ItemKind.OFFER, 2000) },
         store.dismissed,
@@ -68,6 +73,8 @@ class OffersViewModel @Inject constructor(repository: MemoryRepository, private 
 @Composable
 fun OffersScreen(onOpenItem: (String) -> Unit, vm: OffersViewModel = hiltViewModel()) {
     val offers by vm.offers.collectAsStateWithLifecycle()
+    val bills by vm.bills.collectAsStateWithLifecycle()
+    var section by rememberSaveable { mutableIntStateOf(0) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val clipboard = LocalClipboardManager.current
     // Reminders a day before an offer ends need this on Android 13+.
@@ -78,7 +85,12 @@ fun OffersScreen(onOpenItem: (String) -> Unit, vm: OffersViewModel = hiltViewMod
     val active = shown.filter { it.active }
     val expired = shown.filter { !it.active }
     Column(Modifier.fillMaxSize()) {
-        Text("Offers & coupons", Modifier.padding(20.dp, 20.dp, 20.dp, 8.dp), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        Text(if (section == 0) "Offers & coupons" else "Bills & dues", Modifier.padding(20.dp, 20.dp, 20.dp, 8.dp), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = section == 0, onClick = { section = 0 }, label = { Text("Offers") })
+            FilterChip(selected = section == 1, onClick = { section = 1 }, label = { Text("Bills") })
+        }
+        if (section == 1) { BillsList(bills, onOpenItem); return@Column }
         TabRow(selectedTabIndex = tab) {
             Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Active (${active.size})") })
             Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Expired (${expired.size})") })
@@ -113,6 +125,37 @@ fun OffersScreen(onOpenItem: (String) -> Unit, vm: OffersViewModel = hiltViewMod
                             TextButton(onClick = { vm.dismiss(o) }) { Text("Dismiss") }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+/** Upcoming (soonest due first), overdue and paid bills. */
+@Composable
+private fun BillsList(bills: List<BillTracker.Bill>, onOpenItem: (String) -> Unit) {
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    val groups = listOf(
+        "Upcoming" to bills.filter { it.status == BillTracker.Status.UPCOMING || it.status == BillTracker.Status.NO_DATE },
+        "Overdue" to bills.filter { it.status == BillTracker.Status.OVERDUE },
+        "Paid" to bills.filter { it.status == BillTracker.Status.PAID },
+    )
+    TabRow(selectedTabIndex = tab) {
+        groups.forEachIndexed { n, (name, list) -> Tab(selected = tab == n, onClick = { tab = n }, text = { Text("$name (${list.size})") }) }
+    }
+    val list = groups[tab].second
+    if (list.isEmpty()) Text(
+        "No bills here. Bills are read from SMS, email and chat notifications, screenshots and PDFs: switch on SMS and Messages & email in Privacy → Sources.",
+        Modifier.padding(20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    LazyColumn(contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        items(list, key = { it.key }) { b ->
+            Card(Modifier.fillMaxWidth().clickable { onOpenItem(b.item.id) }) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    b.category?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary) }
+                    Text(b.title, style = MaterialTheme.typography.titleMedium)
+                    b.amount?.let { Text(it, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Teal) }
+                    Text(b.when_, color = if (b.status == BillTracker.Status.OVERDUE || (b.daysLeft ?: 9) <= 1 && b.status == BillTracker.Status.UPCOMING) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
