@@ -20,6 +20,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -40,6 +44,7 @@ import app.recalliq.data.image.ImageSource
 import app.recalliq.domain.model.MemoryItem
 import app.recalliq.domain.model.WordBox
 import app.recalliq.domain.port.MemoryRepository
+import app.recalliq.ui.components.AnswerValue
 import app.recalliq.ui.components.SourceActions
 import app.recalliq.ui.components.fileReference
 import app.recalliq.ui.components.label
@@ -53,6 +58,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
+
+private const val MAX_FIELDS = 8
 
 data class ItemUiState(
     val item: MemoryItem? = null,
@@ -68,11 +75,14 @@ class ItemViewModel @Inject constructor(
 ) : ViewModel() {
     private val _state = MutableStateFlow(ItemUiState())
     val state: StateFlow<ItemUiState> = _state
+    /** The answer that led here, shown on top. */
+    val answer: String?
 
     init {
         // Navigation decodes the arguments; see itemRoute() in MainActivity.
         val id = savedState.get<String>("id").orEmpty()
         val highlight = savedState.get<String>("highlight")
+        answer = highlight?.takeIf { it.isNotBlank() }
         viewModelScope.launch {
             val item = repository.get(id) ?: return@launch
             val image = item.sourceUri?.let { uri ->
@@ -112,17 +122,20 @@ fun ItemScreen(onBack: () -> Unit, vm: ItemViewModel = hiltViewModel()) {
         if (item == null) return@Column
         Text("${item.kind.label()} · saved ${item.savedOn}", color = MaterialTheme.colorScheme.onSurfaceVariant)
         item.fileReference()?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        SourceActions(item)
+        // The answer first, then the original to open or share. What was read stays one tap away.
+        vm.answer?.let { AnswerValue(it, item) } ?: SourceActions(item)
         state.image?.let { HighlightedImage(it, state.highlighted) }
-        item.facts.forEach { fact ->
+        // Key fields (holder, number, expiry) next; the text read from the file stays closed.
+        item.facts.filter { it.key != "relative" }.distinctBy { it.key to it.value }.take(MAX_FIELDS).forEach { fact ->
             Row(Modifier.fillMaxWidth()) {
                 Text(fact.label, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 val isAnswer = state.highlighted.any { fact.value.contains(it.text) }
                 Text(fact.value, fontWeight = FontWeight.SemiBold, color = if (isAnswer) Teal else MaterialTheme.colorScheme.onSurface)
             }
         }
-        Text("Text read on this phone", style = MaterialTheme.typography.titleSmall)
-        Text(item.text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        var details by rememberSaveable { mutableStateOf(false) }
+        TextButton(onClick = { details = !details }) { Text(if (details) "Hide extracted text" else "Show extracted text") }
+        if (details) Text(item.text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

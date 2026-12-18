@@ -24,6 +24,7 @@ import app.recalliq.domain.port.FactExtractor
 import app.recalliq.domain.port.MemoryRepository
 import app.recalliq.domain.port.ProfileStore
 import app.recalliq.data.security.EncryptedProfileStore
+import app.recalliq.domain.port.DocumentParser
 import app.recalliq.domain.port.OcrEngine
 import app.recalliq.domain.search.ConceptHashEmbedder
 import app.recalliq.domain.usecase.AskQuestionUseCase
@@ -60,11 +61,14 @@ object AppModule {
     fun ocr(engine: MlKitOcrEngine): OcrEngine = engine
 
     @Provides @Singleton
+    fun parsers(ocr: MlKitOcrEngine): List<@JvmSuppressWildcards DocumentParser> =
+        listOf(ImageParser(ocr), PdfParser(ocr), PlainTextParser(), OfficeParser())
+
+    @Provides @Singleton
     fun fileIndexer(
-        @ApplicationContext context: Context, db: RecallDatabase, repository: MemoryRepository, ingest: IngestItemUseCase, ocr: MlKitOcrEngine,
-    ): FileIndexer = FileIndexer(
-        context, SharedStorageConnector(context), listOf(ImageParser(ocr), PdfParser(ocr), PlainTextParser(), OfficeParser()), ingest, repository, db.scannedFileDao(),
-    )
+        @ApplicationContext context: Context, db: RecallDatabase, repository: MemoryRepository, ingest: IngestItemUseCase,
+        parsers: List<@JvmSuppressWildcards DocumentParser>,
+    ): FileIndexer = FileIndexer(context, SharedStorageConnector(context), parsers, ingest, repository, db.scannedFileDao())
 
     @Provides @Singleton
     fun deviceProfile(@ApplicationContext context: Context): DeviceProfile = DeviceProfile.detect(context)

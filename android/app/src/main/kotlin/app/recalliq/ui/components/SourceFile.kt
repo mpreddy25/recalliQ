@@ -8,6 +8,26 @@ import android.net.Uri
 import android.webkit.MimeTypeMap
 import android.widget.Toast
 import androidx.compose.foundation.layout.Row
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import app.recalliq.domain.model.ItemKind
+import app.recalliq.domain.privacy.PrivacyFilter
+import app.recalliq.security.NumberRevealer
+import app.recalliq.ui.theme.Teal
+import dagger.hilt.EntryPoint
+import dagger.hilt.InstallIn
+import dagger.hilt.android.EntryPointAccessors
+import dagger.hilt.components.SingletonComponent
+import kotlinx.coroutines.launch
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Share
@@ -30,22 +50,65 @@ fun MemoryItem.fileReference(): String? {
     return "${file.parentFile?.name ?: "Phone storage"} · ${file.name}"
 }
 
-/** Open and Share for an item's source file. Shown only when the item came from a file. */
+/** Open and Share for an item's source file. An ID card is opened or shared only after the phone is unlocked. */
 @Composable
-fun SourceActions(item: MemoryItem) {
-    if (item.sourceUri == null) return
+fun SourceActions(item: MemoryItem, copyValue: String? = null) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val clipboard = LocalClipboardManager.current
+    fun guarded(reason: String, action: () -> Unit) {
+        if (item.kind != ItemKind.ID) return action()
+        scope.launch { if (revealer(context).unlock(context, reason)) action() }
+    }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        TextButton(onClick = { SourceFiles.open(context, item) }) {
+        // Copied on this phone only.
+        copyValue?.let { v -> TextButton(onClick = { clipboard.setText(AnnotatedString(v)) }) { Text("Copy") } }
+        if (item.sourceUri == null) return@Row
+        TextButton(onClick = { guarded("Open this card") { SourceFiles.open(context, item) } }) {
             Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null)
             Text(" Open")
         }
-        TextButton(onClick = { SourceFiles.share(context, item) }) {
+        TextButton(onClick = { guarded("Share this card") { SourceFiles.share(context, item) } }) {
             Icon(Icons.Filled.Share, contentDescription = null)
             Text(" Share")
         }
     }
 }
+
+/**
+ * The answer as one big value. A masked Aadhaar or PAN gets "Show": after the phone's lock, the full
+ * number is read again from the original file and shown until the screen is left. It is never stored.
+ */
+@Composable
+fun AnswerValue(value: String, item: MemoryItem) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var shown by remember(value, item.id) { mutableStateOf<String?>(null) }
+    var note by remember(value, item.id) { mutableStateOf<String?>(null) }
+    val revealable = PrivacyFilter.isRevealable(value) && item.sourceUri != null
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(shown ?: value, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Teal)
+        if (revealable && shown == null) TextButton(onClick = {
+            scope.launch {
+                val r = revealer(context)
+                if (!r.unlock(context, "Show the full number")) return@launch
+                shown = r.reveal(item, value)
+                note = if (shown == null) "The original file no longer shows this number." else null
+            }
+        }) {
+            Icon(Icons.Filled.Lock, contentDescription = null)
+            Text(" Show")
+        }
+    }
+    note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    SourceActions(item, copyValue = shown ?: value)
+}
+
+@EntryPoint
+@InstallIn(SingletonComponent::class)
+interface RevealEntryPoint { fun revealer(): NumberRevealer }
+
+private fun revealer(context: Context) = EntryPointAccessors.fromApplication(context.applicationContext, RevealEntryPoint::class.java).revealer()
 
 object SourceFiles {
     fun open(context: Context, item: MemoryItem) {

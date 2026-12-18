@@ -18,6 +18,30 @@ object PrivacyFilter {
     private val CVV = Regex("""(?i)\b(cvv2?|cvc2?|card verification (?:value|code))\s*[:\-]?\s*\d{3,4}\b""")
     private val CARD = Regex("""\b\d(?:[ -]?\d){12,18}\b""")
 
+    /** A masked Aadhaar or PAN, which [unmask] can read again from the original file. Card numbers never. */
+    fun isRevealable(masked: String): Boolean = MASKED_AADHAAR.matches(masked.trim()) || MASKED_PAN.matches(masked.trim())
+
+    /**
+     * The full number behind [masked], read from the original file's text [raw] at the moment the user
+     * unlocks it. Never stored: the caller shows it and forgets it.
+     */
+    fun unmask(raw: String, masked: String): String? {
+        val m = masked.trim()
+        MASKED_PAN.matchEntire(m)?.let { tail ->
+            return PAN.findAll(raw).map { it.value }.firstOrNull { it.endsWith(tail.groupValues[1]) }
+        }
+        MASKED_AADHAAR.matchEntire(m)?.let { tail ->
+            val last4 = tail.groupValues[1]
+            return (AADHAAR_SPACED.findAll(raw).map { it.value.filter(Char::isDigit) } + AADHAAR_PLAIN.findAll(raw).map { it.value })
+                .firstOrNull { it.endsWith(last4) && verhoeffValid(it) }
+                ?.chunked(4)?.joinToString(" ")
+        }
+        return null
+    }
+
+    private val MASKED_PAN = Regex("""XXXXX(\d{4}[A-Z])""")
+    private val MASKED_AADHAAR = Regex("""XXXX XXXX (\d{4})""")
+
     /** True for one-time-password messages. They are useless later and dangerous to keep. */
     fun isOtp(text: String): Boolean = OTP_WORDS.containsMatchIn(text) && SHORT_CODE.containsMatchIn(text)
 

@@ -51,6 +51,7 @@ import app.recalliq.domain.model.Answer
 import app.recalliq.domain.model.AnswerEngineKind
 import app.recalliq.domain.model.AskResult
 import app.recalliq.domain.model.MemoryItem
+import app.recalliq.ui.components.AnswerValue
 import app.recalliq.ui.components.SourceActions
 import app.recalliq.ui.components.fileReference
 import app.recalliq.ui.components.PrivacyBadge
@@ -143,9 +144,9 @@ private fun AnswerCard(result: AskResult, onOpenItem: (String, String?) -> Unit)
                     if (a.others.isNotEmpty()) {
                         var open by remember(a) { mutableStateOf(false) }
                         TextButton(onClick = { open = !open }) {
-                            Text(if (open) "Hide other possible matches" else "Other possible matches (${a.others.size})")
+                            Text(if (open) "Hide other matches" else "Other matches (${a.others.size.coerceAtMost(2)})")
                         }
-                        if (open) a.others.forEach { one ->
+                        if (open) a.others.take(2).forEach { one ->
                             OutlinedCard(Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { ExactAnswer(one, onOpenItem) }
                             }
@@ -180,22 +181,27 @@ private fun AnswerCard(result: AskResult, onOpenItem: (String, String?) -> Unit)
     }
 }
 
+/** Just the answer: a short label, the value, and Copy / Open / Share. The file's text stays on its own screen. */
 @Composable
 private fun ExactAnswer(a: Answer.Exact, onOpenItem: (String, String?) -> Unit) {
-    Text(a.label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Text(a.value, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Teal)
-    Text(a.sentence)
-    SourceRow("${a.item.title} · ${a.item.kind.label()} · saved ${a.item.savedOn}", a.item) { onOpenItem(a.item.id, a.value) }
+    val from = if (a.label.contains(" from ")) a.label else "${a.label} · from ${a.item.title}"
+    Text(from, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    AnswerValue(a.value, a.item)
+    Text(
+        "Saved ${a.item.savedOn} · Details  ›",
+        modifier = Modifier.clickable { onOpenItem(a.item.id, a.value) },
+        style = MaterialTheme.typography.bodySmall,
+        color = Teal,
+    )
 }
 
 @Composable
 private fun SourceRow(text: String, item: MemoryItem, onClick: () -> Unit) {
     Text(
-        "Source: $text  ›",
+        "$text  ›",
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(top = 6.dp),
         style = MaterialTheme.typography.bodyMedium,
         color = Teal,
     )
-    item.fileReference()?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     SourceActions(item)
 }
