@@ -23,6 +23,7 @@ import org.json.JSONObject
 class RoomMemoryRepository(private val dao: MemoryDao) : MemoryRepository {
 
     override suspend fun upsert(item: MemoryItem) = dao.upsert(item.toEntity())
+    override suspend fun upsertAll(items: List<MemoryItem>) = dao.upsertAll(items.map { it.toEntity() })
     override suspend fun get(id: String) = dao.get(id)?.toDomain()
     override fun observeAll(): Flow<List<MemoryItem>> = dao.observeAll()
         .conflate() // Indexing adds items faster than a screen needs to redraw.

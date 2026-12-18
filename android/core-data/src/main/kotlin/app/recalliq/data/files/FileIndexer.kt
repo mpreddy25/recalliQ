@@ -83,8 +83,13 @@ class FileIndexer(
             if (prefs.getInt(FACTS_VERSION, 1) < RuleBasedFactExtractor.VERSION) {
                 Log.i(TAG, "refreshing facts")
                 val job = currentCoroutineContext()
-                ingest.refreshFacts { !job.isActive }
-                prefs.edit().putInt(FACTS_VERSION, RuleBasedFactExtractor.VERSION).apply()
+                // Resumes where it stopped if Android cancels the work, so it finishes even in short runs.
+                val from = if (prefs.getInt(FACTS_RUN_VERSION, 0) == RuleBasedFactExtractor.VERSION) prefs.getInt(FACTS_DONE, 0) else 0
+                prefs.edit().putInt(FACTS_RUN_VERSION, RuleBasedFactExtractor.VERSION).apply()
+                val finished = ingest.refreshFacts(from, { prefs.edit().putInt(FACTS_DONE, it).apply() }) { !job.isActive }
+                if (!finished) return Outcome.DONE.also { Log.i(TAG, "fact refresh paused") }
+                prefs.edit().putInt(FACTS_VERSION, RuleBasedFactExtractor.VERSION).putInt(FACTS_DONE, 0).apply()
+                Log.i(TAG, "fact refresh done")
             }
             passes@ while (true) {
                 relist.set(false)
@@ -161,5 +166,7 @@ class FileIndexer(
         const val PENDING = "pending"
         const val LAST_RUN = "lastRun"
         const val FACTS_VERSION = "factsVersion"
+        const val FACTS_RUN_VERSION = "factsRunVersion"
+        const val FACTS_DONE = "factsDone"
     }
 }

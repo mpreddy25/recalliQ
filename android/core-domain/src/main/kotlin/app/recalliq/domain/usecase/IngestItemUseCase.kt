@@ -30,20 +30,31 @@ class IngestItemUseCase(
     }
 
     /** Reads facts again from the stored text after the rules change. No OCR, so it is quick. */
-    suspend fun refreshFacts(isStopped: () -> Boolean = { false }) {
-        for (id in repository.ids()) {
-            if (isStopped()) return
-            repository.get(id)?.let { repository.upsert(analysed(it)) }
+    /**
+     * Resumable: items are read in id order from [from], and [onProgress] gets the position to resume at
+     * every [REFRESH_STEP] items. Returns true once every item is done, false if stopped first.
+     */
+    suspend fun refreshFacts(from: Int = 0, onProgress: (Int) -> Unit = {}, isStopped: () -> Boolean = { false }): Boolean {
+        val ids = repository.ids().sorted()
+        for (start in from until ids.size step REFRESH_STEP) {
+            if (isStopped()) return false
+            val end = minOf(start + REFRESH_STEP, ids.size)
+            repository.upsertAll(ids.subList(start, end).mapNotNull { repository.get(it) }.map { analysed(it) })
+            onProgress(end)
         }
+        return true
     }
 
     private suspend fun analysed(item: MemoryItem): MemoryItem {
         val extraction = extractor.extract(item.text)
-        val vector = embedder.embed("${extraction.title} ${extraction.kind.name.lowercase()} ${item.text}")
+        // The vector only depends on title, kind and text: keep it when a refresh leaves those unchanged.
+        val same = item.vector.isNotEmpty() && item.title == extraction.title && item.kind == extraction.kind
+        val vector = if (same) item.vector else embedder.embed("${extraction.title} ${extraction.kind.name.lowercase()} ${item.text}")
         return item.copy(kind = extraction.kind, title = extraction.title, facts = extraction.facts, vector = vector)
     }
 
     private companion object {
         val READABLE = Regex("[A-Za-z0-9]{3}")
+        const val REFRESH_STEP = 200
     }
 }

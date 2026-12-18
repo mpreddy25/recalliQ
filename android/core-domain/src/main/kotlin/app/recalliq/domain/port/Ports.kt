@@ -57,6 +57,8 @@ interface FactExtractor {
 /** Encrypted local store of items and their vectors. */
 interface MemoryRepository {
     suspend fun upsert(item: MemoryItem)
+    /** One write for many items, so screens watching the library refresh once. */
+    suspend fun upsertAll(items: List<MemoryItem>) = items.forEach { upsert(it) }
     suspend fun get(id: String): MemoryItem?
     /** Candidate items for a query, without word boxes. May prefilter with full-text search; the ranker decides the order. */
     suspend fun candidates(query: String): List<MemoryItem>

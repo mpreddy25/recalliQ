@@ -56,6 +56,7 @@ internal const val SEARCH_COLUMNS =
 @Dao
 interface MemoryDao {
     @Upsert suspend fun upsert(entity: MemoryEntity)
+    @Upsert suspend fun upsertAll(entities: List<MemoryEntity>)
     @Query("SELECT * FROM memory WHERE id = :id") suspend fun get(id: String): MemoryEntity?
     @Query(
         "SELECT id, source, savedAt, kind, title, '' AS text, factsJson, '[]' AS wordsJson, sourceUri, x'' AS vector, updatedAt " +

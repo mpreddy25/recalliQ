@@ -102,7 +102,7 @@ object DocumentTypes {
             ask = Regex("""health|mediclaim|\babha\b|ayushman|pm-?jay|arogya""", i),
         ),
         DocumentType(
-            "Vehicle insurance", "policy", Regex("""motor|vehicle|two wheeler|private car|\bengine no""", i).let { Regex("""(?=.*(?:${it.pattern}))(?=.*(?:insurance|policy))""", setOf(i, RegexOption.DOT_MATCHES_ALL)) },
+            "Vehicle insurance", "policy", Regex("""motor|vehicle|two wheeler|private car|\bengine no""", i).let { Regex("""\A(?=.*?(?:${it.pattern}))(?=.*?(?:insurance|policy))""", setOf(i, RegexOption.DOT_MATCHES_ALL)) },
             listOf(POLICY, DocumentField("vehicle", "Registration number", Regex("""\b([A-Z]{2}[ -]?\d{1,2}[ -]?[A-Z]{1,3}[ -]?\d{4})\b""")), EXPIRY),
             holderLabels = listOf("insured'?s?\\s*name", "name of (?:the )?insured", "owner'?s?\\s*name", "name"),
             ask = Regex("""(?:vehicle|car|bike|scooter|motor|two wheeler)\s*(?:insurance|policy)""", i),
@@ -147,6 +147,8 @@ object DocumentTypes {
 
     /** The document type of this text and who it belongs to, or null for anything that is not one. */
     fun read(text: String, lines: List<String>, isAadhaar: Boolean): CardRead? {
+        // Most files are not cards: a plain word check first keeps indexing fast on long documents.
+        if (!isAadhaar && text.lowercase().let { lower -> HINTS.none { it in lower } }) return null
         val type = if (isAadhaar) AADHAAR else ALL.drop(1).firstOrNull { t ->
             t.detect.containsMatchIn(text) && t.fields.any { it.key != "expiry" && it.regex.containsMatchIn(text) }
         } ?: return null
@@ -176,7 +178,7 @@ object DocumentTypes {
     /** Values of the first label in [labels] that gives a name: "Name: Ravi", or "Name" with the name on the next line. */
     private fun labelValues(lines: List<String>, skip: Set<Int>, labels: List<String>): List<String> {
         for (label in labels) {
-            val regex = Regex("""^\s*(?:[^A-Za-z]*/\s*)?(?:$label)\s*[:.\-/]?\s*(.*)$""", i)
+            val regex = LABEL_REGEXES.getOrPut(label) { Regex("""^\s*(?:[^A-Za-z]*/\s*)?(?:$label)\s*[:.\-/]?\s*(.*)$""", i) }
             val found = lines.indices.filter { it !in skip }.mapNotNull { n ->
                 val m = regex.find(lines[n]) ?: return@mapNotNull null
                 val inline = m.groupValues[1]
@@ -248,6 +250,15 @@ object DocumentTypes {
     }
 
     private const val MAX_PER_FIELD = 3
+
+    /** Every type's [DocumentType.detect] needs one of these words. */
+    private val HINTS = listOf(
+        "income tax", "permanent account", "election", "elector", "epic", "voter", "मतदाता", "निर्वाचन", "driving", "licen",
+        "transport", "d.l", "dl no", "passport", "पासपोर्ट", "republic of india", "ration", "civil supplies", "public distribution",
+        "antyodaya", "nfsa", "राशन", "birth", "जन्म", "health", "mediclaim", "abha", "ayushman", "jay", "arogya", "cashless", "tpa",
+        "insurance", "policy", "assured", "lic", "term plan", "jeevan", "बीमा", "motor", "vehicle", "wheeler", "private car", "engine",
+    )
+    private val LABEL_REGEXES = java.util.concurrent.ConcurrentHashMap<String, Regex>()
     private const val MAX_ADDRESS_LINES = 6
     val CARD_DETAILS = Regex("""\b(dob|date of birth|year of birth|male|female)\b|जन्म|पुरुष|महिला""", i)
 
