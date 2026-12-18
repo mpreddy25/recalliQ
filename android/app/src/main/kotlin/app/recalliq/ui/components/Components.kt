@@ -50,6 +50,7 @@ fun ItemKind.label(): String = when (this) {
     ItemKind.CONTACT -> "Contact"
     ItemKind.ID -> "ID card"
     ItemKind.NOTE -> "Note"
+    ItemKind.OFFER -> "Offer"
 }
 
 /** The one fact that best sums up an item, for list rows. */
@@ -60,4 +61,5 @@ fun MemoryItem.headline(): String? = when (kind) {
     ItemKind.CONTACT -> fact("phone") ?: fact("email")
     ItemKind.ID -> fact("person")
     ItemKind.NOTE -> null
+    ItemKind.OFFER -> fact("offerCode") ?: fact("offerBenefit")
 }

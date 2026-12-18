@@ -30,6 +30,7 @@ class RecalliqApp : Application() {
             // Carry on after the app was closed, and pick up files saved since.
             if (fileIndexer.isEnabled) IndexFilesWorker.start(this@RecalliqApp)
             app.recalliq.sources.TextSourcesWorker.start(this@RecalliqApp, textSources)
+            app.recalliq.offers.OfferReminderWorker.schedule(this@RecalliqApp)
         }
     }
 

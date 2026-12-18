@@ -107,6 +107,15 @@ class RuleBasedFactExtractor : FactExtractor {
                 facts.replaceAll { if (it.key == "phone" || it.key == "email") it.copy(holder = it.holder ?: person) else it }
             }
         }
+        // Coupons and offers, unless the text is a card, a ticket or a Wi-Fi note.
+        if (card == null && !paymentCard && kind != ItemKind.TRAVEL && kind != ItemKind.WIFI) {
+            val offer = Offers.facts(text, fallbackMerchant = place.takeIf { it.length <= 30 })
+            if (offer.any { it.key == Offers.MERCHANT } && offer.any { it.key == Offers.CODE || it.key == Offers.BENEFIT }) {
+                facts += offer
+                kind = ItemKind.OFFER
+                title = "${offer.first { it.key == Offers.MERCHANT }.value} offer"
+            }
+        }
         when (kind) {
             ItemKind.RECEIPT -> value("payee")?.let { title = it }
             ItemKind.WIFI -> title = "$place Wi-Fi"
@@ -158,7 +167,7 @@ class RuleBasedFactExtractor : FactExtractor {
 
     companion object {
         /** Raise when the rules change, so stored items are read again (IngestItemUseCase.refreshFacts). */
-        const val VERSION = 6
+        const val VERSION = 7
         /** A name that appears on an ID card as the holder's father, husband or guardian. */
         const val RELATIVE = "relative"
         private const val MAX_PER_KEY = 30

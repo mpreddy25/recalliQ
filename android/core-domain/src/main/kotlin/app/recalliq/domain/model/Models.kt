@@ -4,7 +4,7 @@ package app.recalliq.domain.model
 enum class SourceKind { SCREENSHOT, PHOTO, PDF, SMS, CAMERA_SCAN, SHARED, SAMPLE, FILE, CONTACT, CHAT }
 
 /** What the item is about, decided by the fact extractor. */
-enum class ItemKind { TRAVEL, WIFI, RECEIPT, BILL, CONTACT, ID, NOTE }
+enum class ItemKind { TRAVEL, WIFI, RECEIPT, BILL, CONTACT, ID, NOTE, OFFER }
 
 /**
  * One labelled value read from an item, e.g. key = "pnr", label = "PNR", value = "SB4KRT".

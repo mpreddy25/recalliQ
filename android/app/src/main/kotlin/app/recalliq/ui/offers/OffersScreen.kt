@@ -1,0 +1,107 @@
+package app.recalliq.ui.offers
+
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Card
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import app.recalliq.domain.answer.OfferTracker
+import app.recalliq.domain.model.ItemKind
+import app.recalliq.domain.port.MemoryRepository
+import app.recalliq.offers.OfferStore
+import app.recalliq.ui.theme.Teal
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import java.time.LocalDate
+import javax.inject.Inject
+
+@HiltViewModel
+class OffersViewModel @Inject constructor(repository: MemoryRepository, private val store: OfferStore) : ViewModel() {
+    val offers: StateFlow<List<OfferTracker.Offer>> = combine(
+        repository.observeCount().map { repository.ofKind(ItemKind.OFFER, 2000) },
+        store.dismissed,
+    ) { items, dismissed -> OfferTracker.all(items, LocalDate.now(), dismissed) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun dismiss(offer: OfferTracker.Offer) = store.dismiss(offer.key)
+}
+
+/** Active offers by soonest expiry, and expired ones, from SMS, chats, screenshots and PDFs on this phone. */
+@Composable
+fun OffersScreen(onOpenItem: (String) -> Unit, vm: OffersViewModel = hiltViewModel()) {
+    val offers by vm.offers.collectAsStateWithLifecycle()
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    val clipboard = LocalClipboardManager.current
+    // Reminders a day before an offer ends need this on Android 13+.
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    LaunchedEffect(Unit) { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) ask.launch(Manifest.permission.POST_NOTIFICATIONS) }
+    val active = offers.filter { it.active }
+    val expired = offers.filter { !it.active }
+    Column(Modifier.fillMaxSize()) {
+        Text("Offers & coupons", Modifier.padding(20.dp, 20.dp, 20.dp, 8.dp), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        TabRow(selectedTabIndex = tab) {
+            Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Active (${active.size})") })
+            Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Expired (${expired.size})") })
+        }
+        val list = if (tab == 0) active else expired
+        if (list.isEmpty()) {
+            Text(
+                if (tab == 0) "No active offers yet. Offers are found in SMS, chat messages, screenshots and PDFs: switch on SMS and Chat messages in Privacy → Sources." else "No expired offers.",
+                Modifier.padding(20.dp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        LazyColumn(contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(list, key = { it.key }) { o ->
+                Card(Modifier.fillMaxWidth().clickable { onOpenItem(o.item.id) }) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(o.merchant, style = MaterialTheme.typography.titleMedium)
+                        o.benefit?.let { Text(it + (o.minOrder?.let { m -> " · min $m" } ?: "")) }
+                        Text(o.when_, color = if (o.active && (o.daysLeft ?: 9) <= 2) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            o.code?.let { code ->
+                                Text(code, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Teal)
+                                TextButton(onClick = { clipboard.setText(AnnotatedString(code)) }) { Text("Copy") }
+                            } ?: Text("", Modifier.weight(1f))
+                            TextButton(onClick = { vm.dismiss(o) }) { Text("Dismiss") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

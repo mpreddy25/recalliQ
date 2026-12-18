@@ -1,6 +1,8 @@
 package app.recalliq.domain.usecase
 
 import app.recalliq.domain.answer.FastPathAnswerer
+import app.recalliq.domain.answer.OfferTracker
+import java.time.LocalDate
 import app.recalliq.domain.answer.PeopleInQuestion
 import app.recalliq.domain.model.Answer
 import app.recalliq.domain.model.AnswerEngineKind
@@ -30,9 +32,16 @@ class AskQuestionUseCase(
     private val slm: AnswerEngine? = null,
     private val nowMs: () -> Long = System::currentTimeMillis,
     private val profile: suspend () -> Profile = { Profile() },
+    private val dismissedOffers: suspend () -> Set<String> = { emptySet() },
+    private val today: () -> LocalDate = LocalDate::now,
 ) {
     suspend operator fun invoke(asked: String): AskResult {
         val started = nowMs()
+        // "Any Swiggy coupons?", "offers expiring this week": from the offers list, not a search.
+        if (OfferTracker.asks(asked)) {
+            val offers = OfferTracker.all(repository.ofKind(ItemKind.OFFER, MAX_OFFERS), today(), dismissedOffers())
+            if (offers.isNotEmpty()) return AskResult(OfferTracker.answer(asked, offers), emptyList(), nowMs() - started, AnswerEngineKind.FAST_PATH)
+        }
         // "My PAN", "my wife's Aadhaar": put the names from About you in their place.
         val rewrite = if (FastPathAnswerer.isPersonQuestion(asked)) PeopleInQuestion.rewrite(asked, profile()) else null
         val question = rewrite?.query ?: asked
@@ -100,5 +109,6 @@ class AskQuestionUseCase(
         /** High enough to list every ticket or payment a person is likely to ask about at once. */
         const val MAX_HITS = 50
         const val MAX_CARDS = 500
+        const val MAX_OFFERS = 2000
     }
 }

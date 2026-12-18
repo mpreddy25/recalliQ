@@ -10,6 +10,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Star
+import app.recalliq.ui.offers.OffersScreen
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -38,13 +40,20 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent { ReCalliQTheme { RecalliqNav() } }
+        val openTab = intent?.getStringExtra(OPEN_TAB)
+        setContent { ReCalliQTheme { RecalliqNav(openTab) } }
+    }
+
+    companion object {
+        /** A notification can open a tab, such as "offers". */
+        const val OPEN_TAB = "open_tab"
     }
 }
 
 private enum class Tab(val route: String, val label: String, val icon: ImageVector) {
     Ask("ask", "Ask", Icons.Filled.Search),
     Library("library", "Library", Icons.AutoMirrored.Filled.List),
+    Offers("offers", "Offers", Icons.Filled.Star),
     Privacy("privacy", "Privacy", Icons.Filled.Lock),
 }
 
@@ -52,8 +61,9 @@ fun itemRoute(id: String, highlight: String? = null): String =
     "item/" + Uri.encode(id) + (highlight?.let { "?highlight=" + Uri.encode(it) } ?: "")
 
 @Composable
-private fun RecalliqNav() {
+private fun RecalliqNav(openTab: String? = null) {
     val nav = rememberNavController()
+    androidx.compose.runtime.LaunchedEffect(openTab) { Tab.entries.firstOrNull { it.route == openTab }?.let { nav.navigate(it.route) } }
     val entry by nav.currentBackStackEntryAsState()
     val current = entry?.destination?.route
     Scaffold(
@@ -81,6 +91,7 @@ private fun RecalliqNav() {
         NavHost(nav, startDestination = Tab.Ask.route, modifier = Modifier.padding(padding)) {
             composable(Tab.Ask.route) { AskScreen(onOpenItem = { id, value -> nav.navigate(itemRoute(id, value)) }) }
             composable(Tab.Library.route) { LibraryScreen(onOpenItem = { nav.navigate(itemRoute(it)) }) }
+            composable(Tab.Offers.route) { OffersScreen(onOpenItem = { nav.navigate(itemRoute(it)) }) }
             composable(Tab.Privacy.route) { PrivacyScreen() }
             composable(
                 "item/{id}?highlight={highlight}",

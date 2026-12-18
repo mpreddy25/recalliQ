@@ -53,6 +53,8 @@ class DiagnosticsReceiver : BroadcastReceiver() {
         val panMarks = Regex("""income tax department|आयकर विभाग|permanent account number|e-?pan""", RegexOption.IGNORE_CASE)
         val cardMarks = Regex("""valid\s*thru|good\s*thru|\bvisa\b|master\s?card|rupay""", RegexOption.IGNORE_CASE)
         Log.i(TAG, "profile name words=${owner.size} family=${profile.family.size}")
+        val offers = app.recalliq.domain.answer.OfferTracker.all(repository.ofKind(ItemKind.OFFER, 2000), java.time.LocalDate.now())
+        Log.i(TAG, "offers items=${repository.ofKind(ItemKind.OFFER, 2000).size} merged=${offers.size} active=${offers.count { it.active }} withCode=${offers.count { it.code != null }} withDate=${offers.count { it.validTill != null }} bySource=${offers.groupingBy { it.item.source }.eachCount()}")
         for (id in repository.ids()) {
             val item = repository.get(id) ?: continue
             val pan = item.facts.filter { it.key == "pan" }

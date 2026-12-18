@@ -91,13 +91,13 @@ object AppModule {
         IngestItemUseCase(repository, embedder, extractor)
 
     @Provides @Singleton
-    fun ask(repository: MemoryRepository, embedder: Embedder, slm: AnswerEngine, profile: ProfileStore, sources: TextSources): AskQuestionUseCase =
+    fun ask(repository: MemoryRepository, embedder: Embedder, slm: AnswerEngine, profile: ProfileStore, sources: TextSources, offers: app.recalliq.offers.OfferStore): AskQuestionUseCase =
         AskQuestionUseCase(repository, embedder, slm = slm, profile = {
             // Family typed in About you first, then relations found in Contacts for the rest.
             val p = profile.load()
             val known = p.family.mapNotNull { PeopleInQuestion.relationOf(it.relation) }.toSet()
             p.copy(family = p.family + sources.familyFromContacts().filter { PeopleInQuestion.relationOf(it.relation) !in known })
-        })
+        }, dismissedOffers = { offers.dismissed.value })
 
     @Provides @Singleton
     fun textSources(@ApplicationContext context: Context, ingest: IngestItemUseCase): TextSources = TextSources(context, ingest)
