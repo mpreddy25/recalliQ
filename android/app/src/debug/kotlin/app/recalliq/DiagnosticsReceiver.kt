@@ -1,0 +1,107 @@
+package app.recalliq
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.util.Log
+import app.recalliq.domain.extract.PaymentCards
+import app.recalliq.domain.model.ItemKind
+import app.recalliq.domain.port.MemoryRepository
+import app.recalliq.domain.port.ProfileStore
+import app.recalliq.domain.text.Terms
+import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+/**
+ * Debug builds only. `adb shell am broadcast -n app.recalliq/.DiagnosticsReceiver` logs COUNTS about
+ * how cards were read, never names, numbers or text, so a problem can be told apart from missing data.
+ */
+@AndroidEntryPoint
+class DiagnosticsReceiver : BroadcastReceiver() {
+    @Inject lateinit var repository: MemoryRepository
+    @Inject lateinit var profiles: ProfileStore
+    @Inject lateinit var ask: app.recalliq.domain.usecase.AskQuestionUseCase
+
+    override fun onReceive(context: Context, intent: Intent) {
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.Default).launch {
+            try { run() } catch (e: Exception) { Log.w(TAG, "failed: ${e.javaClass.simpleName}") } finally { pending.finish() }
+        }
+    }
+
+    private suspend fun run() {
+        val profile = profiles.load()
+        val owner = Terms.words(profile.name)
+        val family = profile.family.map { Terms.words(it.name) }
+        fun matches(holder: String?, who: List<String>): String {
+            if (holder == null) return "noHolder"
+            val words = Terms.words(holder)
+            val hit = who.count { p -> words.any { Terms.similar(p, it) || Terms.similar(it, p) } }
+            return when {
+                who.isEmpty() -> "noProfile"
+                hit == who.size -> "full"
+                hit > 0 && words.any { Terms.similar(who.first(), it) } -> "givenName"
+                hit > 0 -> "surnameOnly"
+                else -> "other"
+            }
+        }
+        val counts = sortedMapOf<String, Int>()
+        fun add(key: String) { counts[key] = (counts[key] ?: 0) + 1 }
+        val panMarks = Regex("""income tax department|आयकर विभाग|permanent account number|e-?pan""", RegexOption.IGNORE_CASE)
+        val cardMarks = Regex("""valid\s*thru|good\s*thru|\bvisa\b|master\s?card|rupay""", RegexOption.IGNORE_CASE)
+        Log.i(TAG, "profile name words=${owner.size} family=${profile.family.size}")
+        for (id in repository.ids()) {
+            val item = repository.get(id) ?: continue
+            val pan = item.facts.filter { it.key == "pan" }
+            if (pan.isNotEmpty()) {
+                add("panFact in=${if (item.kind == ItemKind.ID) item.title else item.kind.name} owner=${pan.map { matches(it.holder, owner) }.maxOf { it }}")
+                if (family.isNotEmpty()) add("panFact in=${item.title.takeIf { item.kind == ItemKind.ID } ?: item.kind.name} family=${pan.map { f -> family.map { matches(f.holder, it) }.firstOrNull { it == "full" } ?: "no" }.first()}")
+            }
+            if (panMarks.containsMatchIn(item.text) && item.title != "PAN card") {
+                add("panLikeNotPanCard kind=${item.kind} source=${item.source} maskedPan=${Regex("""XXXXX\d{4}[A-Z]""").containsMatchIn(item.text)} rawPanPattern=${Regex("""\b[A-Z]{5}\d{4}[A-Z]\b""").containsMatchIn(item.text)}")
+            }
+            val last4 = item.facts.filter { it.key == PaymentCards.LAST4 }
+            if (last4.isNotEmpty()) add("cardLast4 in=${if (item.kind == ItemKind.ID) "cardPhoto" else item.kind.name} source=${item.source} expiry=${item.facts.any { it.key == PaymentCards.EXPIRY }}")
+            if (cardMarks.containsMatchIn(item.text) && item.kind != ItemKind.ID) {
+                add("cardWordsNotCard source=${item.source} maskedCard=${item.text.contains("XXXX XXXX XXXX")} digitGroups=${Regex("""\b\d{4}[ -]\d{4}[ -]\d{4}[ -]\d{4}\b""").containsMatchIn(item.text)}")
+            }
+        }
+        // Each PAN card and health card: which of your name's words its holder and its text carry (1 = yes), never the words.
+        val groups = HashMap<String, Int>()
+        for (id in repository.ids()) {
+            val item = repository.get(id) ?: continue
+            if (item.title != "PAN card" && item.title != "Health card") continue
+            fun mask(words: List<String>) = owner.joinToString("") { p -> if (words.any { Terms.similar(p, it) || Terms.similar(it, p) }) "1" else "0" }
+            val pan = item.facts.firstOrNull { it.key == "pan" }
+            val group = pan?.let { groups.getOrPut(it.value) { groups.size + 1 } }
+            val holder = item.facts.firstOrNull { it.key == "person" }?.value
+            val rel = item.facts.filter { it.key == "relative" }.flatMap { Terms.words(it.value) }
+            val lines = item.text.split('\n').size
+            Log.i(TAG, "${item.title} source=${item.source} panGroup=$group holderWords=${holder?.let { Terms.words(it).size }} holderMask=${holder?.let { mask(Terms.words(it)) }} " +
+                "textMask=${mask(Terms.words(app.recalliq.domain.extract.DocumentTypes.holderText(item.text)))} relativeMask=${mask(rel)} lines=$lines " +
+                "nameLabel=${Regex("(?im)^.{0,12}name").containsMatchIn(item.text)} dobLine=${app.recalliq.domain.extract.DocumentTypes.CARD_DETAILS.containsMatchIn(item.text)}")
+        }
+        counts.forEach { (k, v) -> Log.i(TAG, "$k: $v") }
+        // What the real questions answer: types and which PAN group, never values.
+        for (q in listOf("my pan card", "my pan number", "my credit card details")) {
+            val r = ask(q)
+            fun d(e: app.recalliq.domain.model.Answer.Exact) = "${if (e.item.kind == ItemKind.ID) e.item.title else e.item.kind.name}/${e.item.source}" +
+                (groups[e.value]?.let { "#g$it" } ?: "") + " label=${e.label}"
+            val a = r.answer
+            Log.i(TAG, "Q[$q] tip=${r.tip != null} -> " + when (a) {
+                is app.recalliq.domain.model.Answer.Best -> "Best ${d(a.best)} others=${a.others.map(::d)} ambiguous=${a.ambiguous}"
+                is app.recalliq.domain.model.Answer.Several -> "Several ${a.answers.map(::d)}"
+                is app.recalliq.domain.model.Answer.Exact -> "Exact ${d(a)}"
+                is app.recalliq.domain.model.Answer.Mentions -> "Mentions n=${a.items.size} titled=${a.title != null}"
+                else -> a.javaClass.simpleName
+            })
+            Log.i(TAG, "Q[$q] hits=${r.hits.size} panCardsInHits=${r.hits.count { it.item.title == "PAN card" }} g11InHits=${r.hits.count { h -> h.item.facts.any { groups[it.value] == 11 } }}")
+        }
+        Log.i(TAG, "done")
+    }
+
+    private companion object { const val TAG = "RecalliqDiag" }
+}

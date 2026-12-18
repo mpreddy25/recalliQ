@@ -69,6 +69,8 @@ interface MemoryDao {
     @Query("DELETE FROM memory WHERE id = :id") suspend fun delete(id: String)
     @Query("SELECT COUNT(*) FROM memory") suspend fun count(): Int
     @Query("SELECT id FROM memory") suspend fun ids(): List<String>
+    @Query("SELECT $SEARCH_COLUMNS FROM memory WHERE kind = :kind ORDER BY savedAt DESC LIMIT :limit")
+    suspend fun ofKind(kind: String, limit: Int): List<MemoryEntity>
     @RawQuery suspend fun raw(query: SupportSQLiteQuery): List<MemoryEntity>
 }
 

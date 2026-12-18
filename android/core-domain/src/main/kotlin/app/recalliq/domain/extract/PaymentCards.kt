@@ -49,7 +49,9 @@ object PaymentCards {
 
     /** True for a photo or scan of the card itself. */
     fun isCard(text: String): Boolean = MASKED_NUMBER.containsMatchIn(text) &&
-        (NETWORKS.any { it.second.containsMatchIn(text) } || CARD_WORDS.containsMatchIn(text))
+        (NETWORKS.any { it.second.containsMatchIn(text) } || CARD_WORDS.containsMatchIn(text)) &&
+        // A statement or letter quotes the number too; the card itself is a few short lines.
+        text.lines().count { it.isNotBlank() } <= MAX_CARD_LINES && !STATEMENT.containsMatchIn(text)
 
     fun title(text: String): String = when {
         CREDIT.containsMatchIn(text) -> "Credit card"
@@ -61,7 +63,11 @@ object PaymentCards {
 
     /** Card facts in [text]; empty when it names no card. */
     fun facts(text: String, lines: List<String>, card: Boolean): List<Fact> {
-        val last4 = (if (card) MASKED_NUMBER.findAll(text) else MENTION.findAll(text)).map { it.groupValues[1] }.distinct().toList()
+        // A statement quotes the masked number or "card ending 1234"; a card photo shows the masked number.
+        val found = MASKED_NUMBER.findAll(text) + (if (card) emptySequence() else MENTION.findAll(text))
+        val last4 = found.map { it.groupValues[1] }.distinct().toList()
+        // Outside cards and statements a masked 16-digit number may be anything: keep it only with card words.
+        if (!card && MENTION.find(text) == null && !CARD_CONTEXT.containsMatchIn(text)) return emptyList()
         if (last4.isEmpty()) return emptyList()
         val holder = if (card) holder(lines) else null
         val shared = buildList {
@@ -92,4 +98,7 @@ object PaymentCards {
 
     private val NOT_HOLDER = Regex("""(?i)\b(bank|card|valid|thru|from|member|since|customer|care|international|electronic|use|only|debit|credit)\b""")
     private const val MAX_CARDS = 4
+    private const val MAX_CARD_LINES = 30
+    private val CARD_CONTEXT = Regex("""credit\s*card|debit\s*card|\bcard\b|visa|master\s?card|rupay|amex""", i)
+    private val STATEMENT = Regex("""statement|total amount due|minimum amount due|amount due|transaction|payment due|reward points|dear\s|credit limit|available limit|opening balance""", i)
 }

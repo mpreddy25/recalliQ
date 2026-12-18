@@ -158,7 +158,7 @@ class RuleBasedFactExtractor : FactExtractor {
 
     companion object {
         /** Raise when the rules change, so stored items are read again (IngestItemUseCase.refreshFacts). */
-        const val VERSION = 5
+        const val VERSION = 6
         /** A name that appears on an ID card as the holder's father, husband or guardian. */
         const val RELATIVE = "relative"
         private const val MAX_PER_KEY = 30

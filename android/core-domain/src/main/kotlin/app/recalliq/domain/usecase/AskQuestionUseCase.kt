@@ -5,6 +5,7 @@ import app.recalliq.domain.answer.PeopleInQuestion
 import app.recalliq.domain.model.Answer
 import app.recalliq.domain.model.AnswerEngineKind
 import app.recalliq.domain.model.AskResult
+import app.recalliq.domain.model.ItemKind
 import app.recalliq.domain.model.Profile
 import app.recalliq.domain.port.AnswerEngine
 import app.recalliq.domain.port.Embedder
@@ -36,7 +37,15 @@ class AskQuestionUseCase(
         val rewrite = if (FastPathAnswerer.isPersonQuestion(asked)) PeopleInQuestion.rewrite(asked, profile()) else null
         val question = rewrite?.query ?: asked
         val tip = PeopleInQuestion.TIP.takeIf { rewrite?.missingProfile == true }
-        val hits = ranker.rank(repository.candidates(question), embedder.embed(question), question, limit = MAX_HITS)
+        val vector = embedder.embed(question)
+        val ranked = ranker.rank(repository.candidates(question), vector, question, limit = MAX_HITS)
+        // A card's text is short, so long documents naming the person can push it out of the top hits:
+        // for card questions every saved card is looked at too.
+        val hits = if (rewrite == null) ranked else {
+            val seen = ranked.mapTo(HashSet()) { it.item.id }
+            val cards = repository.ofKind(ItemKind.ID, MAX_CARDS).filter { it.id !in seen }
+            ranked + ranker.rank(cards, vector, question, limit = cards.size)
+        }
         val fast = fastPath.answer(question, hits).let { if (it is Answer.Best && it.ambiguous) pickWithModel(question, it) else it }
         val needsModel = fast is Answer.Exact && !fast.direct
         if (!needsModel || slm == null || !slm.isAvailable) {
@@ -90,5 +99,6 @@ class AskQuestionUseCase(
         const val MAX_CONTEXT_ITEMS = 3
         /** High enough to list every ticket or payment a person is likely to ask about at once. */
         const val MAX_HITS = 50
+        const val MAX_CARDS = 500
     }
 }

@@ -66,6 +66,8 @@ interface MemoryRepository {
     suspend fun upsert(item: MemoryItem)
     /** One write for many items, so screens watching the library refresh once. */
     suspend fun upsertAll(items: List<MemoryItem>) = items.forEach { upsert(it) }
+    /** Items of one kind, newest first. Card questions read every saved card, however short its text. */
+    suspend fun ofKind(kind: ItemKind, limit: Int): List<MemoryItem> = emptyList()
     suspend fun get(id: String): MemoryItem?
     /** Candidate items for a query, without word boxes. May prefilter with full-text search; the ranker decides the order. */
     suspend fun candidates(query: String): List<MemoryItem>

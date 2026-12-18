@@ -18,7 +18,7 @@ import app.recalliq.domain.text.Terms
 internal class PersonFactResolver(private val minCoverage: Double) {
 
     /** [relative] is set when the person is only named as someone's father, husband or in the address. */
-    private data class Candidate(val hit: Hit, val fact: Fact, val tier: Int, val nameMatches: Int, val relative: Fact? = null)
+    private data class Candidate(val hit: Hit, val fact: Fact, val tier: Int, val nameMatches: Int, val relative: Fact? = null, val own: Boolean = false)
 
     /** Null when the question names no one and no document type fits; the caller then answers as before. */
     /** [document] limits answers to one document type, as in "passport expiry". */
@@ -40,7 +40,19 @@ internal class PersonFactResolver(private val minCoverage: Double) {
             if (cardQuestion) return Answer.Mentions(mentions.ifEmpty { closest(hits) }, missing)
             return if (mentions.isEmpty()) Answer.NotFound else Answer.Mentions(mentions)
         }
-        fun exact(c: Candidate) = Answer.Exact(c.fact.value, c.fact.label, c.relative?.let { relativeSentence(it, c.fact, c.hit.item) } ?: sentence(c.fact, c.hit.item), c.hit.item, direct = true)
+        val ownCardFound = candidates.any { it.own && it.tier >= 0 }
+        fun exact(c: Candidate): Answer.Exact {
+            val ownTitle = DocumentTypes.ownerTitles(c.fact.key)?.firstOrNull()
+            // Read from another document because their own card is not on the phone: say so plainly.
+            if (cardQuestion && c.relative == null && !c.own && !ownCardFound && ownTitle != null && person.isNotEmpty()) {
+                val who = person.joinToString(" ") { it.replaceFirstChar(Char::titlecase) }
+                return Answer.Exact(
+                    c.fact.value, "${c.fact.label}, from ${c.hit.item.title.lowercase().let { if (c.hit.item.kind == ItemKind.ID) it else "a document" }}",
+                    "No $ownTitle of $who was found on this phone; this number is written in another document.", c.hit.item, direct = true,
+                )
+            }
+            return Answer.Exact(c.fact.value, c.fact.label, c.relative?.let { relativeSentence(it, c.fact, c.hit.item) } ?: sentence(c.fact, c.hit.item), c.hit.item, direct = true)
+        }
         val own = candidates.filter { it.tier >= 0 || person.isEmpty() }
         // Named only as a relative everywhere: that is someone else's number, so show where the name appears.
         if (own.isEmpty()) return Answer.Mentions(candidates.map { it.hit.item }.distinctBy { it.id }.take(MAX_MENTIONS), missing.takeIf { cardQuestion })
@@ -52,34 +64,37 @@ internal class PersonFactResolver(private val minCoverage: Double) {
         return Answer.Best(exact(best), candidates.drop(1).take(MAX_OTHERS).map(::exact), ambiguous = tied)
     }
 
-    /** Tier 3: bound to the person on the right document. 2: bound to the person. 1: right document, no name asked. */
+    /**
+     * Tiers: 30 bound to the person on their own card of the asked type, 25 that card with the name but no
+     * holder read, 20 bound to the person in another document, 10 another ID document carrying the name,
+     * or the asked card when no name is given. Below 0: the person is only a relative there.
+     */
     private fun candidate(hit: Hit, fact: Fact, person: List<String>, document: String?): Candidate? {
         val item = hit.item
-        val rightDocument = when (fact.key) {
-            in DocumentTypes.CARD_KEYS -> item.kind == ItemKind.ID
-            else -> item.kind == ItemKind.CONTACT
-        }
+        val card = fact.key in DocumentTypes.CARD_KEYS
+        val isId = item.kind == ItemKind.ID
+        val ownType = if (card) isId && DocumentTypes.ownerTitles(fact.key).let { it == null || item.title in it } else item.kind == ItemKind.CONTACT
         if (document != null && item.title != document) return null
         if (person.isEmpty()) {
-            // A card number asked with no name comes only from a card: an offer letter quoting someone's PAN is not one.
-            if (fact.key in DocumentTypes.CARD_KEYS) return if (rightDocument) Candidate(hit, fact, 1, 0) else null
-            return if (hit.coverage >= minCoverage || rightDocument) Candidate(hit, fact, if (rightDocument) 1 else 0, 0) else null
+            // A card number asked with no name comes only from that card: an offer letter quoting someone's PAN is not one.
+            if (card) return if (ownType) Candidate(hit, fact, 10, 0, own = true) else null
+            return if (hit.coverage >= minCoverage || ownType) Candidate(hit, fact, if (ownType) 10 else 0, 0, own = ownType) else null
         }
         val holderWords = fact.holder?.let(Terms::words).orEmpty()
         // "Pradeep Kumar": a holder sharing only the surname is another person.
         val givenName = person.size < 2 || holderWords.any { Terms.similar(person.first(), it) }
         val matches = if (givenName) person.count { p -> holderWords.any { Terms.similar(p, it) } } else 0
         // "Pradeep Kumar" on Rahul Kumar's card: the father's name matches better than the shared surname.
-        val asRelative = if (item.kind == ItemKind.ID) relativeFact(item, person) else null
+        val asRelative = if (isId) relativeFact(item, person) else null
         val relativeMatches = asRelative?.let { r -> person.count { p -> Terms.words(r.value).any { Terms.similar(p, it) } } } ?: 0
         return when {
-            matches > 0 && relativeMatches > matches && rightDocument -> Candidate(hit, fact, -1, 0, asRelative)
-            matches > 0 -> Candidate(hit, fact, if (rightDocument) 3 else 2, matches)
-            // An ID card whose holder could not be read, but which carries the name outside any father or address line.
-            item.kind == ItemKind.ID && rightDocument && fact.holder == null &&
-                mentions(DocumentTypes.holderText(item.text), person) -> Candidate(hit, fact, 1, 0)
+            matches > 0 && relativeMatches > matches && isId -> Candidate(hit, fact, -10, 0, asRelative)
+            matches > 0 -> Candidate(hit, fact, if (ownType) 30 else 20, matches, own = ownType)
+            // A card whose holder could not be read, but which carries the name outside any father or address line.
+            card && isId && fact.holder == null && mentions(DocumentTypes.holderText(item.text), person) ->
+                Candidate(hit, fact, if (ownType) 25 else 10, 0, own = ownType)
             // The person is this card holder's father, husband or care-of: kept last, never the answer.
-            item.kind == ItemKind.ID && rightDocument -> asRelative?.let { Candidate(hit, fact, -1, 0, it) }
+            card && isId -> asRelative?.let { Candidate(hit, fact, -10, 0, it) }
             else -> null
         }
     }

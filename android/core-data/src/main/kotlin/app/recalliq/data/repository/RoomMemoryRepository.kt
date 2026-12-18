@@ -33,6 +33,7 @@ class RoomMemoryRepository(private val dao: MemoryDao) : MemoryRepository {
     override suspend fun delete(id: String) = dao.delete(id)
     override suspend fun count() = dao.count()
     override suspend fun ids() = dao.ids()
+    override suspend fun ofKind(kind: ItemKind, limit: Int) = dao.ofKind(kind.name, limit).map { it.toDomain() }
 
     /**
      * Small libraries are scanned whole: the ranker's typo and concept matching beats a

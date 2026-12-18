@@ -23,6 +23,18 @@ internal object PaymentCardAnswerer {
     private val OTHER_CARDS = Regex("""aadh?a?a?r|\bpan\b|voter|ration|health|driving|licen[cs]e|\bid card|abha|ayushman|insurance|\bepic\b""", i)
     private val EXPIRY = Regex("""expir|valid|renew""", i)
 
+    /** "from the card photo and 3 statements". */
+    private fun sources(items: List<MemoryItem>): String {
+        val distinct = items.distinctBy { it.id }
+        val photos = distinct.count { it.kind == ItemKind.ID }
+        val others = distinct.size - photos
+        val parts = listOfNotNull(
+            "the card photo".takeIf { photos == 1 }, "$photos card photos".takeIf { photos > 1 },
+            "1 statement or message".takeIf { others == 1 }, "$others statements or messages".takeIf { others > 1 },
+        )
+        return "from " + parts.joinToString(" and ")
+    }
+
     fun asks(query: String) = ASKS.containsMatchIn(query) && !OTHER_CARDS.containsMatchIn(query)
 
     private class Card(val last4: String) {
@@ -64,7 +76,7 @@ internal object PaymentCardAnswerer {
             val about = listOfNotNull(
                 c.details[PaymentCards.NETWORK], c.details[PaymentCards.VARIANT],
                 c.details[PaymentCards.EXPIRY]?.let { "valid thru $it" }, c.holder,
-                c.items.distinctBy { it.id }.size.takeIf { it > 1 }?.let { "found in $it places" },
+                sources(c.items),
             ).joinToString(" · ")
             val expiry = c.details[PaymentCards.EXPIRY]
             if (wantsExpiry && expiry != null) {

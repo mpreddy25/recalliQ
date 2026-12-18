@@ -21,6 +21,8 @@ class InMemoryRepository : MemoryRepository {
     override suspend fun delete(id: String) { items.value = items.value.filter { it.id != id } }
     override suspend fun count() = items.value.size
     override suspend fun ids() = items.value.map { it.id }
+    override suspend fun ofKind(kind: app.recalliq.domain.model.ItemKind, limit: Int) =
+        items.value.filter { it.kind == kind }.sortedByDescending { it.savedAt }.take(limit)
 }
 
 val embedder = ConceptHashEmbedder()

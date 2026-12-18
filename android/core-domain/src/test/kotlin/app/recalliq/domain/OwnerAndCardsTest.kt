@@ -81,7 +81,7 @@ class OwnerAndCardsTest {
         val a = assertIs<Answer.Exact>(ask("my credit card details").answer)
         assertEquals("•••• 0221", a.value)
         assertEquals("card", a.item.id)
-        assertTrue("valid thru 08/29" in a.sentence && "Visa" in a.sentence && "2 places" in a.sentence, a.sentence)
+        assertTrue("valid thru 08/29" in a.sentence && "Visa" in a.sentence && "the card photo and 1 statement" in a.sentence, a.sentence)
         assertEquals("08/29", assertIs<Answer.Exact>(ask("HDFC card expiry").answer).value)
     }
 
@@ -90,5 +90,31 @@ class OwnerAndCardsTest {
         val words = "4539 1488 0343 0221 VISA".split(' ').map { app.recalliq.domain.model.WordBox(it, 0, 0, 1, 1) }
         assertEquals(listOf("XXXX", "XXXX", "XXXX", "0221", "VISA"), app.recalliq.domain.privacy.PrivacyFilter.maskWords(words, masked).map { it.text })
         assertEquals("Card XXXX XXXX XXXX 0221", app.recalliq.domain.privacy.PrivacyFilter.remask("Card XXXX XXXX 0343 0221"))
+    }
+
+    private val healthPolicy = "Star Health Insurance\nHealth Card\nMember ID: SH12345678\nInsured Name: Pradeep Kumar\nPAN: ABCPE1234F\nPolicy No: P/111/2024/0001"
+
+    @Test fun thePanCardWinsOverAHealthPolicyQuotingThePanEvenAmongManyDocuments() = runTest {
+        // Sixty long documents naming the owner come first in search; the short PAN card must still be read.
+        val filler = (1..60).map { "note$it" to "Pradeep Kumar meeting notes $it\n" + "Pradeep Kumar discussed the project plan with the team.\n".repeat(20) }
+        val ask = AskQuestionUseCase(repo(*(filler + listOf("health" to healthPolicy, "own" to ownPan)).toTypedArray()), embedder, profile = { profile })
+        val a = assertIs<Answer.Best>(ask("my pan card").answer)
+        assertEquals("own", a.best.item.id)
+    }
+
+    @Test fun withoutAPanCardThePolicyAnswersAndSaysSo() = runTest {
+        val ask = AskQuestionUseCase(repo("health" to healthPolicy, "offer" to offerLetter), embedder, profile = { profile })
+        val a = assertIs<Answer.Best>(ask("my pan card").answer)
+        assertEquals("health", a.best.item.id)
+        assertTrue("No PAN card of Pradeep Kumar was found" in a.best.sentence, a.best.sentence)
+    }
+
+    @Test fun aStatementQuotingTheCardNumberIsNotACardPhoto() = runTest {
+        val longStatement = "ICICI Bank Credit Card Statement\nCard Number 4539 1488 0343 0221\nVISA\nTotal Amount Due 12,340.00\nMinimum Amount Due 620.00"
+        val repository = repo("statement" to longStatement)
+        assertEquals(app.recalliq.domain.model.ItemKind.BILL, repository.get("statement")?.kind)
+        val a = assertIs<Answer.Exact>(AskQuestionUseCase(repository, embedder)("my credit card details").answer)
+        assertEquals("•••• 0221", a.value)
+        assertTrue("from 1 statement or message" in a.sentence, a.sentence)
     }
 }

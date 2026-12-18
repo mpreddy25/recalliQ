@@ -145,6 +145,13 @@ object DocumentTypes {
 
     fun byTitle(title: String) = ALL.firstOrNull { it.title == title }
 
+    /** The card types a number belongs to: a PAN is a PAN card's, even when a health policy quotes it. Null: any ID document. */
+    fun ownerTitles(key: String): Set<String>? = when (key) {
+        "aadhaar" -> setOf(AADHAAR.title)
+        "dob" -> null
+        else -> ALL.filter { t -> t.fields.any { it.key == key } }.map { it.title }.toSet().takeIf { it.isNotEmpty() && "expiry" != key }
+    }
+
     /** The document type of this text and who it belongs to, or null for anything that is not one. */
     fun read(text: String, lines: List<String>, isAadhaar: Boolean): CardRead? {
         // Most files are not cards: a plain word check first keeps indexing fast on long documents.
