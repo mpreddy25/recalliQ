@@ -74,4 +74,17 @@ class OffersTest {
         assertEquals(LocalDate.of(2026, 12, 27), Offers.validTill("+7d", "2026-12-20T10:00"))
         assertEquals("+3d", Offers.facts("Zomato: 50% off upto Rs 100, code ZOMATO50. Valid for 3 days", null).first { it.key == Offers.EXPIRY }.value)
     }
+
+    @Test fun aCardDiscountOnAPhoneIsAnElectronicsOfferWithTheBankAsPartner() {
+        val sms = "SMS from AX-SBICRD\nGet Rs.5000 instant discount on iPhone 16 with your SBI Card. Offer valid till 31/12/2026. T&C"
+        val f = Offers.facts(sms, null).associate { it.key to it.value }
+        assertEquals("iPhone 16", f[Offers.PRODUCT])
+        assertEquals("SBI Card", f[Offers.PARTNER])
+        assertNull(f[Offers.MERCHANT])
+        assertEquals("Electronics", f[Offers.CATEGORY])
+        assertEquals("Eyewear", Offers.facts("SMS from VM-LNSKRT\nLenskart: Flat 50% off on eyeglasses. Use code LENS50", null)
+            .first { it.key == Offers.CATEGORY }.value.substringAfter("& "))
+        assertEquals("Loans & Credit", Offers.facts("SMS from VM-HDFCBK\nPre-approved personal loan at 10.5%, get cashback Rs 500 on disbursal", null)
+            .first { it.key == Offers.CATEGORY }.value)
+    }
 }

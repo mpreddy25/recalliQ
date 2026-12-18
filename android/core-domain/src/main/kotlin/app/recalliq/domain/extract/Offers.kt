@@ -18,7 +18,12 @@ object Offers {
     const val MIN_ORDER = "offerMinOrder"
     /** "2026-12-31"; "--12-31" when no year was printed; "+7d" for "valid for 7 days". Resolved by [validTill]. */
     const val EXPIRY = "offerExpiry"
-    val KEYS = setOf(MERCHANT, CODE, BENEFIT, MIN_ORDER, EXPIRY)
+    /** The bank, card or wallet the offer is with: "with SBI Card". */
+    const val PARTNER = "offerPartner"
+    /** What it is on: "iPhone 16". */
+    const val PRODUCT = "offerProduct"
+    const val CATEGORY = "offerCategory"
+    val KEYS = setOf(MERCHANT, CODE, BENEFIT, MIN_ORDER, EXPIRY, PARTNER, PRODUCT, CATEGORY)
 
     private val i = RegexOption.IGNORE_CASE
     private val OFFER_WORDS = Regex("""\boffers?\b|coupon|promo|cashback|discount|\d\s?%\s*off|\boff\b on|voucher|\bdeal\b|\bsale\b|free delivery|use code""", i)
@@ -43,28 +48,80 @@ object Offers {
 
     private val MERCHANTS = listOf(
         "Swiggy Instamart", "Swiggy", "Zomato", "Blinkit", "Zepto", "BigBasket", "Amazon", "Flipkart", "Myntra", "Ajio", "Nykaa", "Meesho",
-        "Tata Neu", "Tata CLiQ", "Croma", "Reliance Digital", "JioMart", "Lenskart", "FirstCry", "Licious", "Dunzo", "Uber", "Ola", "Rapido",
-        "PhonePe", "Paytm", "Google Pay", "GPay", "CRED", "MobiKwik", "Amazon Pay", "Domino's", "Dominos", "McDonald's", "KFC", "Pizza Hut",
-        "Burger King", "Starbucks", "MakeMyTrip", "Goibibo", "Cleartrip", "EaseMyTrip", "IRCTC", "redBus", "BookMyShow", "PVR", "INOX",
-        "Airtel", "Jio", "Vodafone Idea", "Decathlon", "Pharmeasy", "1mg", "Netmeds", "Apollo", "Urban Company", "Bajaj Finserv",
-        "HDFC Bank", "ICICI Bank", "SBI Card", "Axis Bank", "Kotak", "IDFC First", "Yes Bank", "AU Bank", "OneCard",
+        "Tata Neu", "Tata CLiQ", "Croma", "Reliance Digital", "Vijay Sales", "JioMart", "DMart", "Lenskart", "FirstCry", "Licious", "Dunzo",
+        "Uber", "Ola", "Rapido", "Domino's", "Dominos", "McDonald's", "KFC", "Pizza Hut", "Burger King", "Starbucks", "MakeMyTrip", "Goibibo",
+        "Cleartrip", "EaseMyTrip", "IRCTC", "redBus", "BookMyShow", "PVR", "INOX", "Airtel", "Jio", "Vodafone Idea", "Decathlon", "Pharmeasy",
+        "1mg", "Netmeds", "Apollo", "Urban Company", "Bajaj Finserv", "Apple", "Samsung", "OnePlus", "Netflix", "Hotstar", "Spotify",
     ).sortedByDescending { it.length }
-    private val MERCHANT_RES = MERCHANTS.associateWith { Regex("""(?<![A-Za-z])${Regex.escape(it).replace("\\ ", "\\s*")}(?![A-Za-z])""", i) }
-    /** "SMS from VM-SWIGGY" or "AX-AMAZON-S": the brand in the sender id. */
+    /** Banks, cards and wallets: the partner an offer is "with", rarely what it is for. */
+    private val PARTNERS = listOf(
+        "SBI Card", "HDFC Bank", "ICICI Bank", "Axis Bank", "Kotak", "IDFC First", "Yes Bank", "AU Bank", "OneCard", "RBL Bank", "IndusInd",
+        "American Express", "Amex", "Federal Bank", "Bank of Baroda", "Canara Bank", "Paytm", "PhonePe", "Google Pay", "GPay", "CRED",
+        "MobiKwik", "Amazon Pay", "Slice", "Simpl", "LazyPay",
+    ).sortedByDescending { it.length }
+    private fun names(list: List<String>) = list.associateWith { Regex("""(?<![A-Za-z])${Regex.escape(it).replace("\\ ", "\\s*")}(?![A-Za-z])""", i) }
+    private val MERCHANT_RES = names(MERCHANTS)
+    private val PARTNER_RES = names(PARTNERS)
+    /** "SMS from VM-SWIGGY" or "AX-SBICRD": the sender id. */
     private val SENDER = Regex("""SMS from [A-Z]{2}-([A-Z0-9]{3,9})""")
+    private val SENDER_PARTNERS = mapOf(
+        "SBICRD" to "SBI Card", "SBICARD" to "SBI Card", "SBIINB" to "SBI", "HDFCBK" to "HDFC Bank", "ICICIB" to "ICICI Bank", "AXISBK" to "Axis Bank",
+        "KOTAKB" to "Kotak", "IDFCFB" to "IDFC First", "YESBNK" to "Yes Bank", "AUBANK" to "AU Bank", "PAYTM" to "Paytm", "PHONPE" to "PhonePe",
+    )
+    private val PRODUCT_RE = Regex("""(?:discount|off|cashback|deal|offer|emi|price)s?\s+on\s+(?:the\s+|all\s+|select\s+|new\s+)*([A-Za-z0-9][\w+'& -]{1,28}?)(?=\s*(?:[.,!:;(]|\swith\b|\susing\b|\svia\b|\sat\b|\son\b|\svalid\b|\swhen\b|\sfrom\b|\sbelow\b|\sabove\b|\sfor\b|\s+use\b|\s+t&c|$))""", i)
+    private val NOT_PRODUCT = Regex("""^(?:your|orders?|purchases?|payments?|transactions?|shopping|spends?|bills?|first|every|minimum|min|select|all|app|website)\b""", i)
+
+    /** Categories, most specific first: an iPhone offer is Electronics, not Shopping or Banking. */
+    private val CATEGORIES = listOf(
+        "Loans & Credit" to "loan|\\bemi\\b(?! on)|pre-?approved|top-?up|credit limit|bajaj finserv|personal loan|gold loan",
+        "Electronics" to "iphone|ipad|macbook|apple|samsung|oneplus|pixel|laptop|\\btv\\b|television|croma|reliance digital|vijay sales|headphones?|earbuds|smart ?watch|mobiles?|smartphones?|refrigerator|washing machine|\\bac\\b",
+        "Fashion & Eyewear" to "lenskart|eyewear|eyeglasses|spectacles|sunglasses|myntra|ajio|apparel|clothing|footwear|shoes|fashion|nykaa|jewell?ery",
+        "Groceries" to "blinkit|zepto|bigbasket|instamart|jiomart|dmart|grocer(?:y|ies)",
+        "Food & Dining" to "swiggy|zomato|domino|mcdonald|kfc|pizza|burger|starbucks|restaurant|dining|\\bfood\\b|cafe",
+        "Travel" to "makemytrip|goibibo|cleartrip|easemytrip|irctc|redbus|flights?|hotels?|\\buber\\b|\\bola\\b|rapido|travel|cabs?|holiday|bus tickets?",
+        "Bills & Recharge" to "recharge|airtel|\\bjio\\b|vodafone|electricity|bill payments?|\\bdth\\b|broadband|postpaid|prepaid|fastag|gas cylinder",
+        "Entertainment" to "bookmyshow|\\bpvr\\b|inox|netflix|hotstar|prime video|spotify|movies?|concert|ott",
+        "Health" to "pharmeasy|1mg|netmeds|apollo|medicines?|pharmacy|health|lab tests?|doctor|insurance",
+        "Shopping" to "amazon|flipkart|meesho|tata neu|tata cliq|decathlon|shopping|\\bsale\\b|store",
+        "Banking & Cards" to "credit card|debit card|savings account|fixed deposit|lifetime free|\\bbank\\b|\\bcard\\b|wallet|upi",
+    ).map { (name, words) -> name to Regex(words, i) }
 
     fun isOffer(text: String): Boolean =
         OFFER_WORDS.containsMatchIn(text) && !NOT_OFFER.containsMatchIn(text) &&
             (CODE_RE.containsMatchIn(text) || BENEFITS.any { it.containsMatchIn(text) })
 
     fun merchantIn(text: String): String? = MERCHANT_RES.entries.firstOrNull { it.value.containsMatchIn(text) }?.key
-        ?.let { if (it == "Dominos") "Domino's" else if (it == "GPay") "Google Pay" else it }
-        ?: SENDER.find(text)?.groupValues?.get(1)?.lowercase()?.replaceFirstChar(Char::titlecase)
+        ?.let { if (it == "Dominos") "Domino's" else it }
+        ?: SENDER.find(text)?.groupValues?.get(1)?.takeIf { it !in SENDER_PARTNERS }?.lowercase()?.replaceFirstChar(Char::titlecase)
+
+    fun partnerIn(text: String): String? = PARTNER_RES.entries.firstOrNull { it.value.containsMatchIn(text) }?.key
+        ?.let { if (it == "GPay") "Google Pay" else if (it == "Amex") "American Express" else it }
+        ?: SENDER.find(text)?.groupValues?.get(1)?.let { SENDER_PARTNERS[it] }
+
+    fun productIn(text: String): String? = PRODUCT_RE.findAll(text).map { it.groupValues[1].trim() }
+        .firstOrNull { p -> !NOT_PRODUCT.containsMatchIn(p) && p.any(Char::isLetter) && PARTNER_RES.values.none { it.matches(p) } }
+
+    fun categoryOf(vararg parts: String?): String {
+        for (part in parts) {
+            if (part.isNullOrBlank()) continue
+            CATEGORIES.firstOrNull { it.second.containsMatchIn(part) }?.let { return it.first }
+        }
+        return "Other"
+    }
+
+    val CATEGORY_NAMES: List<String> = CATEGORIES.map { it.first } + "Other"
 
     fun facts(text: String, fallbackMerchant: String?): List<Fact> {
         if (!isOffer(text)) return emptyList()
         val out = mutableListOf<Fact>()
-        (merchantIn(text) ?: fallbackMerchant)?.let { out += Fact(MERCHANT, "Merchant", it.take(40)) }
+        val partner = partnerIn(text)
+        val product = productIn(text)
+        // The brand, else what it is on, else the bank's own offer (a loan, a card), else the first line.
+        val merchant = merchantIn(text) ?: partner.takeIf { product == null } ?: fallbackMerchant.takeIf { product == null }
+        merchant?.let { out += Fact(MERCHANT, "Merchant", it.take(40)) }
+        product?.let { out += Fact(PRODUCT, "On", it) }
+        partner?.takeIf { it != merchant }?.let { out += Fact(PARTNER, "With", it) }
+        out += Fact(CATEGORY, "Category", categoryOf(product, merchant?.takeIf { it != partner }, text.lines().drop(1).joinToString(" "), partner))
         CODE_RE.findAll(text).map { it.groupValues[1].trimEnd('-') }
             .firstOrNull { c -> c.any(Char::isLetter) && c !in NOT_CODES }
             ?.let { out += Fact(CODE, "Coupon code", it) }

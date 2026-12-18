@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.provider.ContactsContract
 import android.webkit.MimeTypeMap
 import android.widget.Toast
 import androidx.compose.foundation.layout.Row
@@ -64,12 +65,16 @@ fun SourceActions(item: MemoryItem, copyValue: String? = null) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         // Copied on this phone only.
         copyValue?.let { v -> TextButton(onClick = { clipboard.setText(AnnotatedString(v)) }) { Text("Copy") } }
-        if (item.sourceUri == null || item.source == SourceKind.CHAT) return@Row
-        if (item.source == SourceKind.CONTACT || item.source == SourceKind.SMS) {
-            // Opened in the Contacts or Messages app; there is no file to share.
-            TextButton(onClick = { SourceFiles.view(context, item) }) {
+        if (item.sourceUri == null) return@Row
+        if (item.source == SourceKind.CONTACT || item.source == SourceKind.SMS || item.source == SourceKind.CHAT) {
+            // Opened in the Contacts, Messages or chat app; shared as text.
+            if (SourceFiles.canView(context, item)) TextButton(onClick = { SourceFiles.view(context, item) }) {
                 Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null)
                 Text(" Open")
+            }
+            TextButton(onClick = { SourceFiles.share(context, item) }) {
+                Icon(Icons.Filled.Share, contentDescription = null)
+                Text(" Share")
             }
             return@Row
         }
@@ -120,25 +125,85 @@ interface RevealEntryPoint { fun revealer(): NumberRevealer }
 private fun revealer(context: Context) = EntryPointAccessors.fromApplication(context.applicationContext, RevealEntryPoint::class.java).revealer()
 
 object SourceFiles {
+    /** Contacts open in the Contacts app, SMS in the Messages app, chats in their app. Never a blank screen. */
     fun view(context: Context, item: MemoryItem) {
-        val uri = Uri.parse(item.sourceUri ?: return)
-        val view = if (item.source == SourceKind.SMS) Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_MESSAGING) else Intent(Intent.ACTION_VIEW, uri)
-        start(context, view)
+        val source = item.sourceUri ?: return
+        val intent = when (item.source) {
+            SourceKind.CONTACT -> {
+                val contact = runCatching { ContactsContract.Contacts.lookupContact(context.contentResolver, Uri.parse(source)) }.getOrNull()
+                    ?: return Toast.makeText(context, "This contact is no longer on the phone", Toast.LENGTH_SHORT).show()
+                Intent(Intent.ACTION_VIEW, contact)
+            }
+            SourceKind.SMS -> smsThread(context, source) ?: Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_MESSAGING)
+            SourceKind.CHAT -> chatApp(context, item) ?: return
+            else -> return open(context, item)
+        }
+        start(context, intent)
+    }
+
+    /** Whether Open can go anywhere for this item. */
+    fun canView(context: Context, item: MemoryItem): Boolean = when (item.source) {
+        SourceKind.CHAT -> chatApp(context, item) != null
+        else -> item.sourceUri != null
+    }
+
+    private fun smsThread(context: Context, source: String): Intent? = runCatching {
+        context.contentResolver.query(Uri.parse(source), arrayOf("thread_id", "address"), null, null, null)?.use { c ->
+            if (!c.moveToFirst()) return null
+            val address = c.getString(1)
+            if (!address.isNullOrBlank()) Intent(Intent.ACTION_VIEW, Uri.fromParts("sms", address, null)) else null
+        }
+    }.getOrNull()
+
+    private val CHAT_PACKAGES = mapOf(
+        "WhatsApp Business" to "com.whatsapp.w4b", "WhatsApp" to "com.whatsapp", "Telegram" to "org.telegram.messenger",
+        "Signal" to "org.thoughtcrime.securesms", "Messages" to "com.google.android.apps.messaging",
+        "Gmail" to "com.google.android.gm", "Outlook" to "com.microsoft.office.outlook", "Yahoo Mail" to "com.yahoo.mobile.client.android.mail",
+    )
+
+    private fun chatApp(context: Context, item: MemoryItem): Intent? {
+        val pkg = CHAT_PACKAGES.entries.firstOrNull { item.text.startsWith(it.key) || item.text.startsWith("Chat with") && it.key == "WhatsApp" }?.value ?: return null
+        return context.packageManager.getLaunchIntentForPackage(pkg)
     }
 
     fun open(context: Context, item: MemoryItem) {
+        if (item.source in TEXT_SOURCES) return view(context, item)
         val (uri, mime) = contentUri(context, item) ?: return missing(context)
         val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        start(context, view)
+        // No app for this exact type (a .txt on many phones): offer every app that opens files.
+        val resolved = context.packageManager.queryIntentActivities(view, 0).isNotEmpty()
+        start(context, if (resolved) view else Intent.createChooser(
+            Intent(Intent.ACTION_VIEW).setDataAndType(uri, if (mime.startsWith("text/")) "text/*" else "*/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Open with",
+        ))
     }
 
     fun share(context: Context, item: MemoryItem) {
-        val (uri, mime) = contentUri(context, item) ?: return missing(context)
-        val send = Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uri)
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        send.clipData = ClipData.newRawUri(null, uri)
+        val send = if (item.source in TEXT_SOURCES || item.sourceUri == null) {
+            // Messages and contacts have no file: share what was read, as text.
+            Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, item.text.take(MAX_SHARE))
+        } else {
+            val (uri, mime) = contentUri(context, item) ?: return missing(context)
+            Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                .also { it.clipData = ClipData.newRawUri(null, uri) }
+        }
         start(context, Intent.createChooser(send, null))
     }
+
+    private val TEXT_SOURCES = setOf(SourceKind.CONTACT, SourceKind.SMS, SourceKind.CHAT)
+    private const val MAX_SHARE = 4000
+
+    /** Types Android's own list misses on some phones. */
+    private val MIME = mapOf(
+        "txt" to "text/plain", "md" to "text/markdown", "csv" to "text/csv", "json" to "application/json", "log" to "text/plain",
+        "pdf" to "application/pdf", "doc" to "application/msword", "xls" to "application/vnd.ms-excel", "ppt" to "application/vnd.ms-powerpoint",
+        "docx" to "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "xlsx" to "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "pptx" to "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "odt" to "application/vnd.oasis.opendocument.text", "rtf" to "application/rtf",
+        "jpg" to "image/jpeg", "jpeg" to "image/jpeg", "png" to "image/png", "webp" to "image/webp", "heic" to "image/heic",
+    )
+
+    fun mimeOf(extension: String): String = extension.lowercase().let { MimeTypeMap.getSingleton().getMimeTypeFromExtension(it) ?: MIME[it] ?: "*/*" }
 
     private fun start(context: Context, intent: Intent) {
         try {
@@ -167,7 +232,7 @@ object SourceFiles {
             else -> return Uri.parse(source) to (context.contentResolver.getType(Uri.parse(source)) ?: "*/*")
         }
         if (file == null || !file.exists()) return null
-        val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase()) ?: "*/*"
+        val mime = mimeOf(file.extension)
         return try {
             FileProvider.getUriForFile(context, authority, file) to mime
         } catch (e: IllegalArgumentException) {

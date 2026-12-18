@@ -26,9 +26,10 @@ class DiagnosticsReceiver : BroadcastReceiver() {
     @Inject lateinit var ask: app.recalliq.domain.usecase.AskQuestionUseCase
 
     override fun onReceive(context: Context, intent: Intent) {
+        ctx = context
         val pending = goAsync()
         CoroutineScope(Dispatchers.Default).launch {
-            try { run() } catch (e: Exception) { Log.w(TAG, "failed: ${e.javaClass.simpleName}") } finally { pending.finish() }
+            try { intent0 = intent; run() } catch (e: Exception) { Log.w(TAG, "failed: ${e.javaClass.simpleName}") } finally { pending.finish() }
         }
     }
 
@@ -53,6 +54,7 @@ class DiagnosticsReceiver : BroadcastReceiver() {
         val panMarks = Regex("""income tax department|आयकर विभाग|permanent account number|e-?pan""", RegexOption.IGNORE_CASE)
         val cardMarks = Regex("""valid\s*thru|good\s*thru|\bvisa\b|master\s?card|rupay""", RegexOption.IGNORE_CASE)
         Log.i(TAG, "profile name words=${owner.size} family=${profile.family.size}")
+        if (intent0?.getBooleanExtra("open", false) == true) { openCheck(); return }
         val offers = app.recalliq.domain.answer.OfferTracker.all(repository.ofKind(ItemKind.OFFER, 2000), java.time.LocalDate.now())
         Log.i(TAG, "offers items=${repository.ofKind(ItemKind.OFFER, 2000).size} merged=${offers.size} active=${offers.count { it.active }} withCode=${offers.count { it.code != null }} withDate=${offers.count { it.validTill != null }} bySource=${offers.groupingBy { it.item.source }.eachCount()}")
         for (id in repository.ids()) {
@@ -102,6 +104,29 @@ class DiagnosticsReceiver : BroadcastReceiver() {
             })
             Log.i(TAG, "Q[$q] hits=${r.hits.size} panCardsInHits=${r.hits.count { it.item.title == "PAN card" }} g11InHits=${r.hits.count { h -> h.item.facts.any { groups[it.value] == 11 } }}")
         }
+        Log.i(TAG, "done")
+    }
+
+    private var intent0: Intent? = null
+    private lateinit var ctx: Context
+
+    /** Per file type: is the file there, inside shared storage, with a type and an app to open it. Counts only. */
+    private suspend fun openCheck() {
+        val counts = sortedMapOf<String, Int>()
+        val root = android.os.Environment.getExternalStorageDirectory().canonicalPath
+        for (id in repository.ids()) {
+            val item = repository.get(id) ?: continue
+            val uri = item.sourceUri ?: continue
+            if (!uri.startsWith("file://")) { counts["nonfile ${uri.substringBefore(':')}"] = (counts["nonfile ${uri.substringBefore(':')}"] ?: 0) + 1; continue }
+            val f = java.io.File(android.net.Uri.parse(uri).path ?: continue)
+            val ext = f.extension.lowercase()
+            val mime = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
+            val inside = f.canonicalPath.startsWith(root)
+            val viewer = mime?.let { ctx.packageManager.queryIntentActivities(Intent(Intent.ACTION_VIEW).setDataAndType(android.net.Uri.parse("content://x/y.$ext"), it), 0).isNotEmpty() }
+            val k = "$ext exists=${f.exists()} inside=$inside mime=${mime != null} viewer=$viewer"
+            counts[k] = (counts[k] ?: 0) + 1
+        }
+        counts.forEach { (k, v) -> Log.i(TAG, "open $k: $v") }
         Log.i(TAG, "done")
     }
 

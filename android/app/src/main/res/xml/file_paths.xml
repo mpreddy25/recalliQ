@@ -2,5 +2,7 @@
 <!-- Files the user asks to open or share in another app. Nothing is sent anywhere unless the user picks an app. -->
 <paths>
     <external-path name="storage" path="." />
+    <!-- Memory cards and other storage volumes. -->
+    <root-path name="volumes" path="/storage" />
     <cache-path name="shared" path="shared/" />
 </paths>

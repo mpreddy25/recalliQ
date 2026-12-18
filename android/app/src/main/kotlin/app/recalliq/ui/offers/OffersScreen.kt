@@ -14,6 +14,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
@@ -69,13 +73,21 @@ fun OffersScreen(onOpenItem: (String) -> Unit, vm: OffersViewModel = hiltViewMod
     // Reminders a day before an offer ends need this on Android 13+.
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     LaunchedEffect(Unit) { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) ask.launch(Manifest.permission.POST_NOTIFICATIONS) }
-    val active = offers.filter { it.active }
-    val expired = offers.filter { !it.active }
+    var category by rememberSaveable { mutableStateOf<String?>(null) }
+    val shown = offers.filter { category == null || it.category == category }
+    val active = shown.filter { it.active }
+    val expired = shown.filter { !it.active }
     Column(Modifier.fillMaxSize()) {
         Text("Offers & coupons", Modifier.padding(20.dp, 20.dp, 20.dp, 8.dp), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
         TabRow(selectedTabIndex = tab) {
             Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Active (${active.size})") })
             Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Expired (${expired.size})") })
+        }
+        // Only categories that have offers, most offers first.
+        val categories = offers.groupingBy { it.category }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
+        if (categories.size > 1) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FilterChip(selected = category == null, onClick = { category = null }, label = { Text("All") })
+            categories.forEach { c -> FilterChip(selected = category == c, onClick = { category = if (category == c) null else c }, label = { Text(c) }) }
         }
         val list = if (tab == 0) active else expired
         if (list.isEmpty()) {
@@ -89,8 +101,9 @@ fun OffersScreen(onOpenItem: (String) -> Unit, vm: OffersViewModel = hiltViewMod
             items(list, key = { it.key }) { o ->
                 Card(Modifier.fillMaxWidth().clickable { onOpenItem(o.item.id) }) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(o.merchant, style = MaterialTheme.typography.titleMedium)
-                        o.benefit?.let { Text(it + (o.minOrder?.let { m -> " · min $m" } ?: "")) }
+                        Text(o.category, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                        Text(o.title, style = MaterialTheme.typography.titleMedium)
+                        o.deal.ifBlank { null }?.let { Text(it) }
                         Text(o.when_, color = if (o.active && (o.daysLeft ?: 9) <= 2) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             o.code?.let { code ->

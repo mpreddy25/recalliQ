@@ -10,7 +10,11 @@ import java.time.temporal.ChronoUnit
 object OfferTracker {
     data class Offer(
         val key: String,
+        /** Brand, else product, else bank: what the row is called. */
         val merchant: String,
+        val product: String?,
+        val partner: String?,
+        val category: String,
         val code: String?,
         val benefit: String?,
         val minOrder: String?,
@@ -28,7 +32,11 @@ object OfferTracker {
             daysLeft == 0L -> "expires today"
             else -> "expired ${-daysLeft} day${if (daysLeft == -1L) "" else "s"} ago"
         }
-        val summary: String get() = listOfNotNull(merchant, benefit, minOrder?.let { "min $it" }, when_.ifBlank { null }).joinToString(" · ")
+        /** "Amazon · iPhone 16", "iPhone", "HDFC Bank". */
+        val title: String get() = listOfNotNull(merchant, product?.takeIf { it != merchant }).joinToString(" · ")
+        /** "₹5,000 instant discount · with SBI Card · min ₹399". */
+        val deal: String get() = listOfNotNull(benefit, partner?.let { "with $it" }, minOrder?.let { "min $it" }).joinToString(" · ")
+        val summary: String get() = listOfNotNull(title, deal.ifBlank { null }, when_.ifBlank { null }).joinToString(" · ")
     }
 
     /** With no end date printed, an offer counts as active for this many days after it was saved. */
@@ -37,14 +45,14 @@ object OfferTracker {
     fun all(items: List<MemoryItem>, today: LocalDate, dismissed: Set<String> = emptySet()): List<Offer> {
         val offers = items.mapNotNull { item ->
             val f = item.facts.associate { it.key to it.value }
-            val merchant = f[Offers.MERCHANT] ?: return@mapNotNull null
+            val merchant = f[Offers.MERCHANT] ?: f[Offers.PRODUCT] ?: f[Offers.PARTNER] ?: return@mapNotNull null
             if (f[Offers.CODE] == null && f[Offers.BENEFIT] == null) return@mapNotNull null
             val till = f[Offers.EXPIRY]?.let { Offers.validTill(it, item.savedAt) }
             val saved = runCatching { LocalDate.parse(item.savedAt.take(10)) }.getOrNull()
             val left = till?.let { ChronoUnit.DAYS.between(today, it) }
             val active = if (till != null) !till.isBefore(today) else saved?.let { !it.plusDays(UNDATED_DAYS).isBefore(today) } ?: false
-            val key = "${merchant.lowercase()}|${(f[Offers.CODE] ?: f[Offers.BENEFIT]).orEmpty().lowercase()}"
-            Offer(key, merchant, f[Offers.CODE], f[Offers.BENEFIT], f[Offers.MIN_ORDER], till, item, active, left)
+            val key = "${merchant.lowercase()}|${f[Offers.PRODUCT].orEmpty().lowercase()}|${(f[Offers.CODE] ?: f[Offers.BENEFIT]).orEmpty().lowercase()}"
+            Offer(key, merchant, f[Offers.PRODUCT]?.takeIf { it != merchant }, f[Offers.PARTNER], f[Offers.CATEGORY] ?: Offers.categoryOf(merchant), f[Offers.CODE], f[Offers.BENEFIT], f[Offers.MIN_ORDER], till, item, active, left)
         }
         // The same coupon sent twice: keep the copy that runs longest, then the newest.
         return offers.groupBy { it.key }.values
@@ -61,11 +69,11 @@ object OfferTracker {
     fun asks(query: String) = ASK.containsMatchIn(query)
 
     fun answer(query: String, offers: List<Offer>): Answer {
-        val named = offers.map { it.merchant }.distinct().filter { m -> Regex("""(?i)(?<![a-z])${Regex.escape(m.split(' ').first())}""").containsMatchIn(query) }
+        val named = offers.flatMap { listOfNotNull(it.merchant, it.product, it.partner) }.distinct().filter { m -> Regex("""(?i)(?<![a-z])${Regex.escape(m.split(' ').first())}""").containsMatchIn(query) }
         // A known brand asked for with nothing saved from it: say so, rather than show other brands.
         val asked = Offers.merchantIn(query)
         var list = when {
-            named.isNotEmpty() -> offers.filter { it.merchant in named }
+            named.isNotEmpty() -> offers.filter { o -> listOfNotNull(o.merchant, o.product, o.partner).any { it in named } }
             asked != null -> emptyList()
             else -> offers
         }

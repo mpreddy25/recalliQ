@@ -159,10 +159,16 @@ private fun AnswerCard(result: AskResult, onOpenItem: (String, String?) -> Unit)
                     a.items.forEach { item -> SourceRow("${item.title} · ${item.kind.label()} · saved ${item.savedOn}", item) { onOpenItem(item.id, null) } }
                 }
                 is Answer.Several -> {
-                    Text("${a.answers.size} matches, newest first", style = MaterialTheme.typography.titleMedium)
-                    a.answers.forEach { one ->
-                        OutlinedCard(Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { ExactAnswer(one, onOpenItem) }
+                    // The newest answer; the rest one tap away.
+                    ExactAnswer(a.answers.first(), onOpenItem)
+                    val rest = a.answers.drop(1)
+                    if (rest.isNotEmpty()) {
+                        var more by remember(a) { mutableStateOf(false) }
+                        TextButton(onClick = { more = !more }) { Text(if (more) "Show less" else "Show more (${rest.size})") }
+                        if (more) rest.forEach { one ->
+                            OutlinedCard(Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { ExactAnswer(one, onOpenItem) }
+                            }
                         }
                     }
                 }
