@@ -1,5 +1,6 @@
 package app.recalliq.domain.answer
 
+import app.recalliq.domain.extract.DocumentTypes
 import app.recalliq.domain.model.Answer
 import app.recalliq.domain.model.Fact
 import app.recalliq.domain.model.Hit
@@ -14,6 +15,11 @@ import app.recalliq.domain.model.MemoryItem
 class FastPathAnswerer(private val minCoverage: Double = MIN_COVERAGE) {
 
     fun answer(query: String, hits: List<Hit>): Answer {
+        // A named document (voter ID, passport, policy...) is read for its holder, whatever field is asked.
+        DocumentTypes.asked(query)?.let { (type, keys) ->
+            val only = type.title.takeIf { keys == listOf("expiry") }
+            PersonFactResolver(minCoverage).resolve(query, keys, hits, ::sentenceFor, only)?.let { return it }
+        }
         val asked = INTENTS.firstOrNull { it.first.containsMatchIn(query) }?.second.orEmpty()
         // Before the coverage gate: a number tied to the asked name is strong evidence on its own.
         if (asked.isNotEmpty() && asked.all { it in PERSON_FACTS }) {
@@ -63,6 +69,7 @@ class FastPathAnswerer(private val minCoverage: Double = MIN_COVERAGE) {
             "aadhaar" -> "Aadhaar${fact.holder?.let { " of $it" } ?: ""}. Only the last 4 digits are stored; open the card to see the full number."
             "pan" -> "PAN${fact.holder?.let { " of $it" } ?: ""}. Only the last 4 characters are stored; open the card to see the full number."
             "dob" -> "Date of birth${fact.holder?.let { " of $it" } ?: ""}."
+            in DocumentTypes.CARD_KEYS -> "${fact.label}${fact.holder?.let { " of $it" } ?: ""}, from the ${item.title.lowercase()}."
             "phone", "email" -> fact.holder ?: listOfNotNull(get("person"), get("company")).joinToString(", ").ifEmpty { item.title }
             "person" -> listOfNotNull(get("person"), get("company")).joinToString(", ").ifEmpty { item.title }
             else -> "From ${item.title}."
@@ -109,7 +116,7 @@ class FastPathAnswerer(private val minCoverage: Double = MIN_COVERAGE) {
             ItemKind.RECEIPT to listOf("amount"),
             ItemKind.BILL to listOf("amount"),
             ItemKind.CONTACT to listOf("phone", "email"),
-            ItemKind.ID to listOf("aadhaar", "pan"),
+            ItemKind.ID to listOf("aadhaar", "pan") + DocumentTypes.ALL.flatMap { t -> t.fields.map { it.key } }.filter { it != "expiry" },
             ItemKind.NOTE to emptyList(),
         )
     }

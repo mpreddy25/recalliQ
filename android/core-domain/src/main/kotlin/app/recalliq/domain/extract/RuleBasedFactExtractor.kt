@@ -77,15 +77,16 @@ class RuleBasedFactExtractor : FactExtractor {
 
         val lines = text.split('\n').map { it.trim() }.filter { LETTERS.containsMatchIn(it) }
         val place = lines.firstOrNull() ?: "Untitled"
-        val card = idCard(text, value("aadhaar"), value("pan"))
+        val card = DocumentTypes.read(text, lines, isAadhaar = isAadhaarCard(text, value("aadhaar")))
         val match = if (card != null) null else kinds.firstOrNull { it.third.containsMatchIn(text) }
         var kind = if (card != null) ItemKind.ID else match?.first
-        var title: String? = card ?: match?.second
+        var title: String? = card?.type?.title ?: match?.second
         if (card != null) {
-            cardHolder(lines)?.let { holder ->
-                facts += Fact("person", "Name", holder)
-                facts.replaceAll { if (it.key in CARD_FACTS && it.holder == null) it.copy(holder = holder) else it }
-            }
+            // On a card every ID number is the holder's; a name next to it may be a father, husband or nominee.
+            facts.replaceAll { if (it.key in DocumentTypes.CARD_KEYS) it.copy(holder = card.holder) else it }
+            facts += card.facts.filter { f -> facts.none { it.key == f.key && it.value == f.value } }
+            card.holder?.let { facts += Fact("person", "Name", it) }
+            card.relatives.forEach { (label, name) -> facts += Fact(RELATIVE, label, name) }
         } else if (kind == null && (value("phone") != null || value("email") != null)) {
             kind = ItemKind.CONTACT
             title = lines.firstOrNull()
@@ -125,26 +126,17 @@ class RuleBasedFactExtractor : FactExtractor {
 
     /** The name written before the number on its line ("Ravi: 98…", "Mobile Ravi 98…"), or alone on the line above. */
     private fun holderNear(lines: List<String>, n: Int, at: Int): String? {
+        if (DocumentTypes.RELATION.containsMatchIn(lines[n])) return null
         val before = lines[n].substring(0, at).replace(CHAT_PREFIX, "")
         personName(before)?.let { return it }
         val rest = (lines[n].substring(0, at) + lines[n].substring(at).replace(Regex("""^\S+"""), "")).replace(LABELS, "")
         if (rest.isNotBlank()) return null
-        return lines.getOrNull(n - 1)?.let(::personName)
+        return lines.getOrNull(n - 1)?.takeUnless { DocumentTypes.RELATION.containsMatchIn(it) }?.let(::personName)
     }
 
-    private fun idCard(text: String, aadhaar: String?, pan: String?): String? = when {
-        aadhaar != null && AADHAAR_ISSUER.containsMatchIn(text) && CARD_DETAILS.containsMatchIn(text) -> "Aadhaar card"
-        pan != null && Regex("income tax department|permanent account number", i).containsMatchIn(text) -> "PAN card"
-        else -> null
-    }
-
-    /** The "Name" field, else the name line just above the date of birth. */
-    private fun cardHolder(lines: List<String>): String? {
-        lines.firstNotNullOfOrNull { NAME_FIELD.find(it)?.groupValues?.get(1)?.let(::personName) }?.let { return it }
-        val dob = lines.indexOfFirst { CARD_DETAILS.containsMatchIn(it) }
-        if (dob < 0) return null
-        return (dob - 1 downTo maxOf(0, dob - 3)).asSequence().map { lines[it] }.firstNotNullOfOrNull(::personName)
-    }
+    /** An Aadhaar card (front or back), not a letter that mentions an Aadhaar number. */
+    private fun isAadhaarCard(text: String, aadhaar: String?) = aadhaar != null &&
+        DocumentTypes.AADHAAR.detect.containsMatchIn(text) && DocumentTypes.CARD_DETAILS.containsMatchIn(text)
 
     private fun billTitle(text: String, seller: String): String {
         if (Regex("""\bAC\b|air conditioner""").containsMatchIn(text) && Regex("warranty", i).containsMatchIn(text)) {
@@ -157,18 +149,20 @@ class RuleBasedFactExtractor : FactExtractor {
 
     companion object {
         /** Raise when the rules change, so stored items are read again (IngestItemUseCase.refreshFacts). */
-        const val VERSION = 2
+        const val VERSION = 4
+        /** A name that appears on an ID card as the holder's father, husband or guardian. */
+        const val RELATIVE = "relative"
         private const val MAX_PER_KEY = 30
-        private val CARD_FACTS = setOf("aadhaar", "pan", "dob")
+
         private val CHAT_PREFIX = Regex("""^\[?\d{1,2}/\d{1,2}/\d{2,4},? \d{1,2}:\d{2}(?:\s?[APap][Mm])?\]?\s*-?\s*""")
         private val LABELS = Regex("""(?i)\b(mobile|mob|phone|ph|tel|cell|contact|whatsapp|email|e-mail|no|number)\b|[\s:.,()+-]""")
-        private val AADHAAR_ISSUER = Regex("""unique identification authority|government of india|भारत सरकार|आधार|aadhaa?r""", RegexOption.IGNORE_CASE)
-        private val CARD_DETAILS = Regex("""\b(dob|date of birth|year of birth|male|female)\b|जन्म|पुरुष|महिला""", RegexOption.IGNORE_CASE)
-        private val NAME_FIELD = Regex("""^\s*Name\s*[:/-]?\s*(.+)$""", RegexOption.IGNORE_CASE)
         private val NOT_NAMES = setOf(
             "government", "india", "income", "tax", "department", "permanent", "account", "number", "card", "unique",
             "identification", "authority", "address", "signature", "father", "issue", "date", "dob", "male", "female", "dear",
             "your", "the", "and", "hello", "hi", "thanks", "call", "me", "at", "is", "of", "to",
+            "name", "insured", "insurance", "policy", "nominee", "proposer", "holder", "member", "elector", "election", "commission",
+            "passport", "republic", "surname", "given", "licence", "license", "driving", "ration", "family", "head", "certificate",
+            "birth", "valid", "company", "limited", "ltd", "health", "vehicle", "motor", "life", "assured", "relation", "age",
         )
 
         /** "Ravi", "Brother - Ravi", "PRADEEP KUMAR"; not sentences, numbers or document headings. */

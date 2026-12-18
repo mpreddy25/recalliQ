@@ -1,5 +1,7 @@
 package app.recalliq.domain.answer
 
+import app.recalliq.domain.extract.DocumentTypes
+import app.recalliq.domain.extract.RuleBasedFactExtractor
 import app.recalliq.domain.model.Answer
 import app.recalliq.domain.model.Fact
 import app.recalliq.domain.model.Hit
@@ -15,12 +17,14 @@ import app.recalliq.domain.text.Terms
  */
 internal class PersonFactResolver(private val minCoverage: Double) {
 
-    private data class Candidate(val hit: Hit, val fact: Fact, val tier: Int, val nameMatches: Int)
+    /** [relative] is set when the person is only named as someone's father, husband or in the address. */
+    private data class Candidate(val hit: Hit, val fact: Fact, val tier: Int, val nameMatches: Int, val relative: Fact? = null)
 
     /** Null when the question names no one and no document type fits; the caller then answers as before. */
-    fun resolve(query: String, keys: List<String>, hits: List<Hit>, sentence: (Fact, MemoryItem) -> String): Answer? {
+    /** [document] limits answers to one document type, as in "passport expiry". */
+    fun resolve(query: String, keys: List<String>, hits: List<Hit>, sentence: (Fact, MemoryItem) -> String, document: String? = null): Answer? {
         val person = Terms.words(query).filter { it !in FACT_WORDS }.distinct()
-        val candidates = hits.flatMap { hit -> hit.item.facts.filter { it.key in keys }.mapNotNull { candidate(hit, it, keys, person) } }
+        val candidates = hits.flatMap { hit -> hit.item.facts.filter { it.key in keys }.mapNotNull { candidate(hit, it, person, document) } }
             .sortedWith(
                 compareByDescending<Candidate> { it.tier }.thenByDescending { it.nameMatches }
                     .thenByDescending { keys.size - keys.indexOf(it.fact.key) }
@@ -32,35 +36,66 @@ internal class PersonFactResolver(private val minCoverage: Double) {
             val mentions = hits.map { it.item }.filter { mentions(it, person) }.take(MAX_MENTIONS)
             return if (mentions.isEmpty()) Answer.NotFound else Answer.Mentions(mentions)
         }
-        fun exact(c: Candidate) = Answer.Exact(c.fact.value, c.fact.label, sentence(c.fact, c.hit.item), c.hit.item, direct = true)
-        if (PLURAL.containsMatchIn(query) && candidates.size > 1) return Answer.Several(candidates.map(::exact))
+        fun exact(c: Candidate) = Answer.Exact(c.fact.value, c.fact.label, c.relative?.let { relativeSentence(it, c.fact, c.hit.item) } ?: sentence(c.fact, c.hit.item), c.hit.item, direct = true)
+        val own = candidates.filter { it.tier >= 0 || person.isEmpty() }
+        // Named only as a relative everywhere: that is someone else's number, so show where the name appears.
+        if (own.isEmpty()) return Answer.Mentions(candidates.map { it.hit.item }.distinctBy { it.id }.take(MAX_MENTIONS))
+        if (PLURAL.containsMatchIn(query) && own.size > 1) return Answer.Several(own.map(::exact))
         val best = candidates.first()
         val tied = candidates.getOrNull(1)?.let { it.tier == best.tier && it.nameMatches == best.nameMatches } == true
         return Answer.Best(exact(best), candidates.drop(1).take(MAX_OTHERS).map(::exact), ambiguous = tied)
     }
 
     /** Tier 3: bound to the person on the right document. 2: bound to the person. 1: right document, no name asked. */
-    private fun candidate(hit: Hit, fact: Fact, keys: List<String>, person: List<String>): Candidate? {
+    private fun candidate(hit: Hit, fact: Fact, person: List<String>, document: String?): Candidate? {
         val item = hit.item
         val rightDocument = when (fact.key) {
-            "aadhaar", "pan", "dob" -> item.kind == ItemKind.ID
+            in DocumentTypes.CARD_KEYS -> item.kind == ItemKind.ID
             else -> item.kind == ItemKind.CONTACT
         }
+        if (document != null && item.title != document) return null
         if (person.isEmpty()) {
             return if (hit.coverage >= minCoverage || rightDocument) Candidate(hit, fact, if (rightDocument) 1 else 0, 0) else null
         }
         val holderWords = fact.holder?.let(Terms::words).orEmpty()
         val matches = person.count { p -> holderWords.any { Terms.similar(p, it) } }
+        // "Pradeep Kumar" on Rahul Kumar's card: the father's name matches better than the shared surname.
+        val asRelative = if (item.kind == ItemKind.ID) relativeFact(item, person) else null
+        val relativeMatches = asRelative?.let { r -> person.count { p -> Terms.words(r.value).any { Terms.similar(p, it) } } } ?: 0
         return when {
+            matches > 0 && relativeMatches > matches && rightDocument -> Candidate(hit, fact, -1, 0, asRelative)
             matches > 0 -> Candidate(hit, fact, if (rightDocument) 3 else 2, matches)
-            // An ID card whose holder could not be read, but which carries the name.
-            item.kind == ItemKind.ID && rightDocument && fact.holder == null && mentions(item, person) -> Candidate(hit, fact, 1, 0)
+            // An ID card whose holder could not be read, but which carries the name outside any father or address line.
+            item.kind == ItemKind.ID && rightDocument && fact.holder == null &&
+                mentions(DocumentTypes.holderText(item.text), person) -> Candidate(hit, fact, 1, 0)
+            // The person is this card holder's father, husband or care-of: kept last, never the answer.
+            item.kind == ItemKind.ID && rightDocument -> asRelative?.let { Candidate(hit, fact, -1, 0, it) }
             else -> null
         }
     }
 
-    private fun mentions(item: MemoryItem, person: List<String>): Boolean {
-        val words = Terms.words("${item.title} ${item.text}")
+    private fun relativeFact(item: MemoryItem, person: List<String>): Fact? {
+        item.facts.firstOrNull { f -> f.key == RuleBasedFactExtractor.RELATIVE && Terms.words(f.value).any { w -> person.any { Terms.similar(it, w) } } }
+            ?.let { return it }
+        return if (mentions(item.text, person)) Fact(RuleBasedFactExtractor.RELATIVE, "Address", person.joinToString(" ")) else null
+    }
+
+    private fun relativeSentence(relative: Fact, fact: Fact, item: MemoryItem): String {
+        val whose = fact.holder?.let { "It is $it's ${fact.label.lowercase()}." } ?: "It belongs to someone else."
+        val noun = DocumentTypes.byTitle(item.title)?.noun ?: "card"
+        val name = relative.value.split(' ').joinToString(" ") { w -> w.lowercase().replaceFirstChar(Char::titlecase) }
+        val role = when (relative.label) {
+            "Care of", "Address" -> "appears in the address on this $noun"
+            "Nominee", "Policyholder" -> "is the ${relative.label.lowercase()} on this $noun"
+            else -> "appears as ${relative.label.lowercase()} on this $noun"
+        }
+        return "$name $role. $whose"
+    }
+
+    private fun mentions(item: MemoryItem, person: List<String>) = mentions("${item.title} ${item.text}", person)
+
+    private fun mentions(text: String, person: List<String>): Boolean {
+        val words = Terms.words(text)
         return person.any { p -> words.any { Terms.similar(p, it) } }
     }
 
@@ -76,6 +111,6 @@ internal class PersonFactResolver(private val minCoverage: Double) {
             "phone", "mobile", "cell", "contact", "call", "whatsapp", "email", "mail", "id", "card", "birth", "dob", "birthday",
             "date", "born", "aadhaar", "aadhar", "adhaar", "adhar", "uid", "pan", "permanent", "account", "numbers", "all", "list",
             "every", "digits", "ph", "tel",
-        )
+        ) + DocumentTypes.ASK_WORDS
     }
 }

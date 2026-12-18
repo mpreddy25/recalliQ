@@ -58,6 +58,38 @@ class PersonFactTest {
         assertIs<Answer.Mentions>(ask("Anil phone number").answer)
     }
 
+    // Made-up cards: the son's names Pradeep as father, a neighbour's has him in the care-of address.
+    private val sonsCard = "भारत सरकार\nGovernment of India\nRahul Kumar\nS/O: Pradeep Kumar\nDOB: 03/05/2015\nMALE\n" +
+        "3456 7890 1238\nमेरा आधार, मेरी पहचान"
+    private val careOfCard = "Unique Identification Authority of India\nAddress:\nC/O Pradeep Kumar, 12 Lake Road,\nMysuru, Karnataka 570001\n" +
+        "Anita Rao\nYear of Birth: 1988\nFEMALE\n4567 8901 2346"
+    private val sonsPan = "INCOME TAX DEPARTMENT\nGOVT. OF INDIA\nPermanent Account Number Card\nABCPE1234F\nनाम / Name\nRAHUL KUMAR\n" +
+        "पिता का नाम / Father's Name\nPRADEEP KUMAR\nजन्म की तारीख / Date of Birth\n03/05/2015"
+
+    @Test fun theHoldersOwnCardComesBeforeCardsNamingHimAsFather() = runTest {
+        // Relatives' cards saved last, so they are the newest and the most tempting.
+        val ask = AskQuestionUseCase(repo("own" to aadhaarCard, "son" to sonsCard, "careof" to careOfCard), embedder)
+        for (q in listOf("what is Pradeep aadhar number?", "Pradeep Kumar aadhaar")) {
+            val a = assertIs<Answer.Best>(ask(q).answer, q)
+            assertEquals("own", a.best.item.id, q)
+            assertEquals("XXXX XXXX 0124", a.best.value, q)
+            assertTrue(a.others.all { "appears" in it.sentence }, "$q -> ${a.others.map { it.sentence }}")
+        }
+        // Rahul's own card answers for Rahul.
+        assertEquals("son", assertIs<Answer.Best>(ask("Rahul aadhaar number").answer).best.item.id)
+    }
+
+    @Test fun withoutHisOwnCardAFathersNameIsNotAnAnswer() = runTest {
+        val ask = AskQuestionUseCase(repo("son" to sonsCard, "careof" to careOfCard), embedder)
+        assertIs<Answer.Mentions>(ask("Pradeep aadhar number").answer)
+    }
+
+    @Test fun panHolderIsTheNameNotTheFathersName() = runTest {
+        val ask = AskQuestionUseCase(repo("pan" to sonsPan), embedder)
+        assertEquals("pan", assertIs<Answer.Best>(ask("Rahul PAN number").answer).best.item.id)
+        assertIs<Answer.Mentions>(ask("Pradeep PAN number").answer)
+    }
+
     @Test fun aNameThatIsNowhereIsNotFound() = runTest {
         val ask = AskQuestionUseCase(repo("brother" to brotherCard), embedder)
         assertIs<Answer.NotFound>(ask("what is Rahul's phone number").answer)
