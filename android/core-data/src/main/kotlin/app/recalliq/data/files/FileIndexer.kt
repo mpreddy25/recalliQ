@@ -11,6 +11,8 @@ import app.recalliq.domain.port.RawItem
 import app.recalliq.domain.usecase.IngestItemUseCase
 import kotlinx.coroutines.CancellationException
 import app.recalliq.domain.extract.RuleBasedFactExtractor
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
@@ -20,7 +22,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -76,6 +77,8 @@ class FileIndexer(
         }
         progress.update { it.copy(running = true) }
         var pending = progress.value.pending
+        var read = 0
+        var withText = 0
         try {
             if (prefs.getInt(FACTS_VERSION, 1) < RuleBasedFactExtractor.VERSION) {
                 Log.i(TAG, "refreshing facts")
@@ -92,6 +95,10 @@ class FileIndexer(
                 pending = todo.size
                 progress.update { it.copy(pending = pending) }
                 Log.i(TAG, "listed=${files.size} pending=$pending") // Counts only: never log names or contents.
+                val waiting = todo.groupingBy { SharedStorageConnector.folderLabel(it.uri) }.eachCount()
+                files.groupingBy { SharedStorageConnector.folderLabel(it.uri) }.eachCount().forEach { (folder, n) ->
+                    Log.i(TAG, "folder=$folder listed=$n pending=${waiting[folder] ?: 0}")
+                }
                 // Newest first, so relisting puts a file saved during a long run at the front.
                 if (todo.isEmpty()) return Outcome.DONE
                 for (batch in todo.chunked(BATCH)) {
@@ -102,7 +109,8 @@ class FileIndexer(
                     onProgress(todo.size - pending, todo.size)
                     for (group in batch.chunked(PARALLEL)) {
                         coroutineScope {
-                            group.forEach { raw -> launch { scanned.upsert(ScannedFile(raw.uri, raw.id, indexed = index(raw))) } }
+                            group.map { raw -> async { index(raw).also { scanned.upsert(ScannedFile(raw.uri, raw.id, indexed = it)) } } }
+                                .awaitAll().forEach { read++; if (it) withText++ }
                         }
                         pending -= group.size
                         progress.update { it.copy(pending = pending) }
@@ -114,7 +122,7 @@ class FileIndexer(
             prefs.edit().putInt(PENDING, pending).putLong(LAST_RUN, now).apply()
             progress.update { it.copy(running = false, lastRunMillis = now) }
             mutex.unlock()
-            Log.i(TAG, "run ended, pending=$pending")
+            Log.i(TAG, "run ended, pending=$pending, read with text=$withText of $read")
         }
     }
 

@@ -8,6 +8,7 @@ import app.recalliq.data.db.DatabaseFactory
 import app.recalliq.data.db.RecallDatabase
 import app.recalliq.data.files.FileIndexer
 import app.recalliq.data.files.ImageParser
+import app.recalliq.data.files.OfficeParser
 import app.recalliq.data.files.PdfParser
 import app.recalliq.data.files.PlainTextParser
 import app.recalliq.data.files.SharedStorageConnector
@@ -60,7 +61,7 @@ object AppModule {
     fun fileIndexer(
         @ApplicationContext context: Context, db: RecallDatabase, repository: MemoryRepository, ingest: IngestItemUseCase, ocr: MlKitOcrEngine,
     ): FileIndexer = FileIndexer(
-        context, SharedStorageConnector(context), listOf(ImageParser(ocr), PdfParser(ocr), PlainTextParser()), ingest, repository, db.scannedFileDao(),
+        context, SharedStorageConnector(context), listOf(ImageParser(ocr), PdfParser(ocr), PlainTextParser(), OfficeParser()), ingest, repository, db.scannedFileDao(),
     )
 
     @Provides @Singleton

@@ -51,7 +51,10 @@ class SharedStorageConnector(private val context: Context) : SourceConnector {
         val name = dir.name.lowercase()
         // Android/media stays in: WhatsApp and similar apps keep the user's received files there.
         val otherAppsData = dir.parentFile?.parentFile == root && dir.parentFile?.name == "Android" && name != "media"
-        return otherAppsData || name.startsWith(".") || name == "cache" || name == "lost.dir"
+        // WhatsApp statuses are other people's 24-hour posts, not the user's files (".Statuses" is caught as hidden too).
+        // WhatsApp stickers are drawings with no text worth reading.
+        val stickers = name.endsWith("stickers") && dir.path.contains("whatsapp", ignoreCase = true)
+        return otherAppsData || stickers || name.startsWith(".") || name == "cache" || name == "lost.dir"
     }
 
     private fun toRawItem(file: File, size: Long, modified: Long): RawItem {
@@ -79,6 +82,21 @@ class SharedStorageConnector(private val context: Context) : SourceConnector {
         private val MIME_TYPES = mapOf(
             "jpg" to "image/jpeg", "jpeg" to "image/jpeg", "png" to "image/png", "webp" to "image/webp", "heic" to "image/heic",
             "pdf" to PDF, "txt" to "text/plain", "md" to "text/markdown", "csv" to "text/csv",
+            "docx" to "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "xlsx" to "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "pptx" to "application/vnd.openxmlformats-officedocument.presentationml.presentation",
         )
+        val OFFICE_TYPES = MIME_TYPES.filterKeys { it == "docx" || it == "xlsx" || it == "pptx" }.values.toSet()
+
+        /** Top-level folder names, for counts-only diagnostics: WhatsApp, Telegram and the like. */
+        fun folderLabel(path: String): String {
+            val p = Uri.decode(path).replace('\\', '/')
+            return when {
+                "/com.whatsapp.w4b/" in p || "/WhatsApp Business/" in p -> "WhatsApp Business"
+                "/WhatsApp/" in p -> "WhatsApp " + (p.substringAfter("/Media/", "").substringBefore('/').removePrefix("WhatsApp ").ifEmpty { "other" })
+                "/org.telegram.messenger/" in p || "/Telegram/" in p -> "Telegram"
+                else -> "Other"
+            }
+        }
     }
 }
