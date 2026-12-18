@@ -62,8 +62,8 @@ sealed interface Answer {
     /** One answer for a person's number or ID, with up to two other possible matches. */
     data class Best(val best: Exact, val others: List<Exact>, val ambiguous: Boolean) : Answer
 
-    /** The name appears in these items, but none of them ties a matching number to it. */
-    data class Mentions(val items: List<MemoryItem>) : Answer
+    /** The name appears in these items, but none of them ties a matching number to it. [title] says what was missing. */
+    data class Mentions(val items: List<MemoryItem>, val title: String? = null) : Answer
 
     /** Written by the on-device language model from the cited items. */
     data class Generated(val text: String, val citations: List<MemoryItem>) : Answer
@@ -77,4 +77,11 @@ data class AskResult(
     val hits: List<Hit>,
     val elapsedMs: Long,
     val engine: AnswerEngineKind,
+    /** A one-line suggestion shown under the answer, such as adding your name in About you. */
+    val tip: String? = null,
 )
+
+/** Who "my", "me" and "my wife" are. Set by the user in Privacy → About you; stored encrypted on the phone. */
+data class Profile(val name: String = "", val family: List<FamilyMember> = emptyList())
+
+data class FamilyMember(val relation: String, val name: String)

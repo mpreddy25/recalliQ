@@ -153,8 +153,8 @@ private fun AnswerCard(result: AskResult, onOpenItem: (String, String?) -> Unit)
                     }
                 }
                 is Answer.Mentions -> {
-                    Text("No exact match", style = MaterialTheme.typography.titleLarge)
-                    Text("No number on this phone is tied to that name. Other places this name appears:")
+                    Text(a.title ?: "No exact match", style = MaterialTheme.typography.titleLarge)
+                    Text(if (a.title != null) "Other places to look:" else "No number on this phone is tied to that name. Other places this name appears:")
                     a.items.forEach { item -> SourceRow("${item.title} · ${item.kind.label()} · saved ${item.savedOn}", item) { onOpenItem(item.id, null) } }
                 }
                 is Answer.Several -> {
@@ -170,6 +170,7 @@ private fun AnswerCard(result: AskResult, onOpenItem: (String, String?) -> Unit)
                     a.citations.forEachIndexed { i, item -> SourceRow("[${i + 1}] ${item.title}", item) { onOpenItem(item.id, null) } }
                 }
             }
+            result.tip?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Teal) }
             Text(
                 "Answered on this phone in ${result.elapsedMs} ms · $engine",
                 style = MaterialTheme.typography.labelSmall,

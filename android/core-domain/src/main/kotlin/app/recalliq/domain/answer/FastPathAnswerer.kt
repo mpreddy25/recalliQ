@@ -15,6 +15,7 @@ import app.recalliq.domain.model.MemoryItem
 class FastPathAnswerer(private val minCoverage: Double = MIN_COVERAGE) {
 
     fun answer(query: String, hits: List<Hit>): Answer {
+        PaymentCardAnswerer.answer(query, hits)?.let { return it }
         // A named document (voter ID, passport, policy...) is read for its holder, whatever field is asked.
         DocumentTypes.asked(query)?.let { (type, keys) ->
             val only = type.title.takeIf { keys == listOf("expiry") }
@@ -78,6 +79,10 @@ class FastPathAnswerer(private val minCoverage: Double = MIN_COVERAGE) {
 
     companion object {
         const val MIN_COVERAGE = 0.5
+
+        /** Questions about a person's numbers, cards or documents: the ones where "my" and "wife" name someone. */
+        fun isPersonQuestion(query: String): Boolean = PaymentCardAnswerer.asks(query) || DocumentTypes.asked(query) != null ||
+            INTENTS.firstOrNull { it.first.containsMatchIn(query) }?.second.orEmpty().let { it.isNotEmpty() && it.all { k -> k in PERSON_FACTS } }
         /** A hit answers alongside the best one only if it covers nearly as much of the question. */
         private const val PEER_COVERAGE = 0.9
         private val i = RegexOption.IGNORE_CASE

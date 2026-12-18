@@ -22,6 +22,8 @@ import app.recalliq.domain.port.AnswerEngine
 import app.recalliq.domain.port.Embedder
 import app.recalliq.domain.port.FactExtractor
 import app.recalliq.domain.port.MemoryRepository
+import app.recalliq.domain.port.ProfileStore
+import app.recalliq.data.security.EncryptedProfileStore
 import app.recalliq.domain.port.OcrEngine
 import app.recalliq.domain.search.ConceptHashEmbedder
 import app.recalliq.domain.usecase.AskQuestionUseCase
@@ -83,8 +85,11 @@ object AppModule {
         IngestItemUseCase(repository, embedder, extractor)
 
     @Provides @Singleton
-    fun ask(repository: MemoryRepository, embedder: Embedder, slm: AnswerEngine): AskQuestionUseCase =
-        AskQuestionUseCase(repository, embedder, slm = slm)
+    fun ask(repository: MemoryRepository, embedder: Embedder, slm: AnswerEngine, profile: ProfileStore): AskQuestionUseCase =
+        AskQuestionUseCase(repository, embedder, slm = slm, profile = { profile.load() })
+
+    @Provides @Singleton
+    fun profileStore(@ApplicationContext context: Context): ProfileStore = EncryptedProfileStore(context)
 
     @Provides @Singleton
     fun seeder(@ApplicationContext context: Context, repository: MemoryRepository, ingest: IngestItemUseCase): SampleSeeder =

@@ -78,9 +78,18 @@ class RuleBasedFactExtractor : FactExtractor {
         val lines = text.split('\n').map { it.trim() }.filter { LETTERS.containsMatchIn(it) }
         val place = lines.firstOrNull() ?: "Untitled"
         val card = DocumentTypes.read(text, lines, isAadhaar = isAadhaarCard(text, value("aadhaar")))
-        val match = if (card != null) null else kinds.firstOrNull { it.third.containsMatchIn(text) }
-        var kind = if (card != null) ItemKind.ID else match?.first
+        val paymentCard = card == null && PaymentCards.isCard(text)
+        val match = if (card != null || paymentCard) null else kinds.firstOrNull { it.third.containsMatchIn(text) }
+        var kind = if (card != null || paymentCard) ItemKind.ID else match?.first
         var title: String? = card?.type?.title ?: match?.second
+        // Credit and debit cards: last 4 digits only, from the card itself or from statements and SMS.
+        val cardFacts = PaymentCards.facts(text, lines, card = paymentCard)
+        facts += cardFacts
+        if (paymentCard) {
+            val type = PaymentCards.title(text)
+            title = PaymentCards.issuerIn(text)?.let { "$it ${type.lowercase()}" } ?: type
+            cardFacts.firstNotNullOfOrNull { it.holder }?.let { facts += Fact("person", "Name", it) }
+        }
         if (card != null) {
             // On a card every ID number is the holder's; a name next to it may be a father, husband or nominee.
             facts.replaceAll { if (it.key in DocumentTypes.CARD_KEYS) it.copy(holder = card.holder) else it }
@@ -149,7 +158,7 @@ class RuleBasedFactExtractor : FactExtractor {
 
     companion object {
         /** Raise when the rules change, so stored items are read again (IngestItemUseCase.refreshFacts). */
-        const val VERSION = 4
+        const val VERSION = 5
         /** A name that appears on an ID card as the holder's father, husband or guardian. */
         const val RELATIVE = "relative"
         private const val MAX_PER_KEY = 30

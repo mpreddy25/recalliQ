@@ -3,6 +3,7 @@ package app.recalliq.domain.port
 import app.recalliq.domain.model.Fact
 import app.recalliq.domain.model.ItemKind
 import app.recalliq.domain.model.MemoryItem
+import app.recalliq.domain.model.Profile
 import app.recalliq.domain.model.SourceKind
 import app.recalliq.domain.model.WordBox
 import kotlinx.coroutines.flow.Flow
@@ -52,6 +53,12 @@ data class Extraction(val kind: ItemKind, val title: String, val facts: List<Fac
 
 interface FactExtractor {
     fun extract(text: String): Extraction
+}
+
+/** The user's own name and family, kept encrypted on the phone. */
+interface ProfileStore {
+    suspend fun load(): Profile
+    suspend fun save(profile: Profile)
 }
 
 /** Encrypted local store of items and their vectors. */

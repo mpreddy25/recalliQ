@@ -31,16 +31,22 @@ internal class PersonFactResolver(private val minCoverage: Double) {
                     .thenByDescending { it.hit.score }.thenByDescending { it.hit.item.savedAt },
             )
             .distinctBy { normalise(it.fact.value) }
+        val cardQuestion = keys.all { it in DocumentTypes.CARD_KEYS }
+        val missing = missingTitle(person, keys, document)
         if (candidates.isEmpty()) {
             if (person.isEmpty()) return null
             val mentions = hits.map { it.item }.filter { mentions(it, person) }.take(MAX_MENTIONS)
+            // For a card, say which card is missing and show the closest items instead of nothing.
+            if (cardQuestion) return Answer.Mentions(mentions.ifEmpty { closest(hits) }, missing)
             return if (mentions.isEmpty()) Answer.NotFound else Answer.Mentions(mentions)
         }
         fun exact(c: Candidate) = Answer.Exact(c.fact.value, c.fact.label, c.relative?.let { relativeSentence(it, c.fact, c.hit.item) } ?: sentence(c.fact, c.hit.item), c.hit.item, direct = true)
         val own = candidates.filter { it.tier >= 0 || person.isEmpty() }
         // Named only as a relative everywhere: that is someone else's number, so show where the name appears.
-        if (own.isEmpty()) return Answer.Mentions(candidates.map { it.hit.item }.distinctBy { it.id }.take(MAX_MENTIONS))
+        if (own.isEmpty()) return Answer.Mentions(candidates.map { it.hit.item }.distinctBy { it.id }.take(MAX_MENTIONS), missing.takeIf { cardQuestion })
         if (PLURAL.containsMatchIn(query) && own.size > 1) return Answer.Several(own.map(::exact))
+        // "My PAN" with no name to go by and cards of several people: show each card, never guess whose.
+        if (person.isEmpty() && cardQuestion && own.mapNotNull { it.fact.holder?.lowercase() }.distinct().size > 1) return Answer.Several(own.map(::exact))
         val best = candidates.first()
         val tied = candidates.getOrNull(1)?.let { it.tier == best.tier && it.nameMatches == best.nameMatches } == true
         return Answer.Best(exact(best), candidates.drop(1).take(MAX_OTHERS).map(::exact), ambiguous = tied)
@@ -55,10 +61,14 @@ internal class PersonFactResolver(private val minCoverage: Double) {
         }
         if (document != null && item.title != document) return null
         if (person.isEmpty()) {
+            // A card number asked with no name comes only from a card: an offer letter quoting someone's PAN is not one.
+            if (fact.key in DocumentTypes.CARD_KEYS) return if (rightDocument) Candidate(hit, fact, 1, 0) else null
             return if (hit.coverage >= minCoverage || rightDocument) Candidate(hit, fact, if (rightDocument) 1 else 0, 0) else null
         }
         val holderWords = fact.holder?.let(Terms::words).orEmpty()
-        val matches = person.count { p -> holderWords.any { Terms.similar(p, it) } }
+        // "Pradeep Kumar": a holder sharing only the surname is another person.
+        val givenName = person.size < 2 || holderWords.any { Terms.similar(person.first(), it) }
+        val matches = if (givenName) person.count { p -> holderWords.any { Terms.similar(p, it) } } else 0
         // "Pradeep Kumar" on Rahul Kumar's card: the father's name matches better than the shared surname.
         val asRelative = if (item.kind == ItemKind.ID) relativeFact(item, person) else null
         val relativeMatches = asRelative?.let { r -> person.count { p -> Terms.words(r.value).any { Terms.similar(p, it) } } } ?: 0
@@ -90,6 +100,21 @@ internal class PersonFactResolver(private val minCoverage: Double) {
             else -> "appears as ${relative.label.lowercase()} on this $noun"
         }
         return "$name $role. $whose"
+    }
+
+    private fun closest(hits: List<Hit>) = hits.sortedByDescending { it.item.kind == ItemKind.ID }.map { it.item }.take(MAX_MENTIONS)
+
+    /** "Couldn't find Pradeep Kumar's PAN card". */
+    private fun missingTitle(person: List<String>, keys: List<String>, document: String?): String {
+        val what = document ?: when (val key = keys.firstOrNull()) {
+            "aadhaar" -> "Aadhaar card"
+            "dob" -> "date of birth"
+            "phone" -> "phone number"
+            "email" -> "email"
+            else -> DocumentTypes.ALL.firstOrNull { t -> t.fields.any { it.key == key } }?.title ?: "card"
+        }
+        val who = person.joinToString(" ") { it.replaceFirstChar(Char::titlecase) }
+        return if (who.isEmpty()) "Couldn't find that $what" else "Couldn't find $who's $what"
     }
 
     private fun mentions(item: MemoryItem, person: List<String>) = mentions("${item.title} ${item.text}", person)

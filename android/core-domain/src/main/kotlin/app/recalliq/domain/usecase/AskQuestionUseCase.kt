@@ -1,9 +1,11 @@
 package app.recalliq.domain.usecase
 
 import app.recalliq.domain.answer.FastPathAnswerer
+import app.recalliq.domain.answer.PeopleInQuestion
 import app.recalliq.domain.model.Answer
 import app.recalliq.domain.model.AnswerEngineKind
 import app.recalliq.domain.model.AskResult
+import app.recalliq.domain.model.Profile
 import app.recalliq.domain.port.AnswerEngine
 import app.recalliq.domain.port.Embedder
 import app.recalliq.domain.port.LlmBackend
@@ -26,14 +28,19 @@ class AskQuestionUseCase(
     private val fastPath: FastPathAnswerer = FastPathAnswerer(),
     private val slm: AnswerEngine? = null,
     private val nowMs: () -> Long = System::currentTimeMillis,
+    private val profile: suspend () -> Profile = { Profile() },
 ) {
-    suspend operator fun invoke(question: String): AskResult {
+    suspend operator fun invoke(asked: String): AskResult {
         val started = nowMs()
+        // "My PAN", "my wife's Aadhaar": put the names from About you in their place.
+        val rewrite = if (FastPathAnswerer.isPersonQuestion(asked)) PeopleInQuestion.rewrite(asked, profile()) else null
+        val question = rewrite?.query ?: asked
+        val tip = PeopleInQuestion.TIP.takeIf { rewrite?.missingProfile == true }
         val hits = ranker.rank(repository.candidates(question), embedder.embed(question), question, limit = MAX_HITS)
         val fast = fastPath.answer(question, hits).let { if (it is Answer.Best && it.ambiguous) pickWithModel(question, it) else it }
         val needsModel = fast is Answer.Exact && !fast.direct
         if (!needsModel || slm == null || !slm.isAvailable) {
-            return AskResult(fast, hits, nowMs() - started, AnswerEngineKind.FAST_PATH)
+            return AskResult(fast, hits, nowMs() - started, AnswerEngineKind.FAST_PATH, tip)
         }
         val context = hits.take(MAX_CONTEXT_ITEMS).map { it.item }
         val text = try {
@@ -49,7 +56,7 @@ class AskQuestionUseCase(
             LlmBackend.GPU -> AnswerEngineKind.SLM_GPU
             else -> AnswerEngineKind.SLM_CPU
         }
-        return AskResult(answer, hits, nowMs() - started, if (text.isEmpty()) AnswerEngineKind.FAST_PATH else engine)
+        return AskResult(answer, hits, nowMs() - started, if (text.isEmpty()) AnswerEngineKind.FAST_PATH else engine, tip)
     }
 
     /**

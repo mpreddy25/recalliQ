@@ -166,6 +166,7 @@ fun PrivacyScreen(vm: PrivacyViewModel = hiltViewModel()) {
             Line("Cloud backup", "Off", good = true)
             Line("OTP messages", "Never indexed", good = true)
         }
+        Section("About you") { AboutYou() }
         Section("Your files") { FileIndexing(vm) }
         Section("On-device AI") {
             Line("Items indexed", s.itemCount.toString())

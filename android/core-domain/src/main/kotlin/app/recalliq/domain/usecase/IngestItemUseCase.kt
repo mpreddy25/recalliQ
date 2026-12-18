@@ -24,7 +24,8 @@ class IngestItemUseCase(
     suspend operator fun invoke(raw: RawItem, read: OcrResult): Result {
         if (raw.source == SourceKind.SMS && PrivacyFilter.isOtp(read.text)) return Result.Skipped("one-time password")
         if (!READABLE.containsMatchIn(read.text)) return Result.Skipped("no readable text")
-        val item = analysed(MemoryItem(raw.id, raw.source, raw.savedAt, ItemKind.NOTE, "", PrivacyFilter.mask(read.text), words = read.words, sourceUri = raw.uri))
+        val text = PrivacyFilter.mask(read.text)
+        val item = analysed(MemoryItem(raw.id, raw.source, raw.savedAt, ItemKind.NOTE, "", text, words = PrivacyFilter.maskWords(read.words, text), sourceUri = raw.uri))
         repository.upsert(item)
         return Result.Indexed(item)
     }
@@ -39,7 +40,11 @@ class IngestItemUseCase(
         for (start in from until ids.size step REFRESH_STEP) {
             if (isStopped()) return false
             val end = minOf(start + REFRESH_STEP, ids.size)
-            repository.upsertAll(ids.subList(start, end).mapNotNull { repository.get(it) }.map { analysed(it) })
+            // Masked again too, so items stored under older privacy rules lose what the new rules hide.
+            repository.upsertAll(ids.subList(start, end).mapNotNull { repository.get(it) }.map { item ->
+                val text = PrivacyFilter.remask(item.text)
+                analysed(item.copy(text = text, words = PrivacyFilter.maskWords(item.words, text)))
+            })
             onProgress(end)
         }
         return true

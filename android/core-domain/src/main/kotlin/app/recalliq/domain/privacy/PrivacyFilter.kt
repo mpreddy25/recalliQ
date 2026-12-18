@@ -1,5 +1,7 @@
 package app.recalliq.domain.privacy
 
+import app.recalliq.domain.model.WordBox
+
 /**
  * Fail-closed privacy rules applied before anything is stored:
  * OTP messages are never indexed, and ID / card numbers are masked to their last 4 digits.
@@ -8,10 +10,12 @@ object PrivacyFilter {
     private val i = RegexOption.IGNORE_CASE
     private val OTP_WORDS = Regex("""\b(otp|one[- ]time (password|passcode|pin)|verification code|security code|login code)\b""", i)
     private val SHORT_CODE = Regex("""(?<![\d₹.,])\d{4,8}(?![\d,])""")
-    private val AADHAAR_SPACED = Regex("""\b([2-9]\d{3})[\s-](\d{4})[\s-](\d{4})\b""")
+    private val AADHAAR_SPACED = Regex("""(?<![\d][\s-]?)\b([2-9]\d{3})[\s-](\d{4})[\s-](\d{4})\b(?![\s-]?\d)""")
     private val AADHAAR_PLAIN = Regex("""\b[2-9]\d{11}\b""")
     private val AADHAAR_WORD = Regex("""aadha?ar|\buid\b|\bvid\b""", i)
     private val PAN = Regex("""\b([A-Z]{3}[ABCFGHLJPT][A-Z])(\d{4})([A-Z])\b""")
+    /** A card's security code is never kept. */
+    private val CVV = Regex("""(?i)\b(cvv2?|cvc2?|card verification (?:value|code))\s*[:\-]?\s*\d{3,4}\b""")
     private val CARD = Regex("""\b\d(?:[ -]?\d){12,18}\b""")
 
     /** True for one-time-password messages. They are useless later and dangerous to keep. */
@@ -19,7 +23,13 @@ object PrivacyFilter {
 
     /** Masks Aadhaar, PAN and card numbers, keeping the last 4 characters so items stay recognisable. */
     fun mask(text: String): String {
-        var out = text.replace(AADHAAR_SPACED) { m ->
+        // Card numbers first: 16 digits in groups of 4 also look like an Aadhaar number followed by 4 more.
+        var out = text.replace(CVV) { m -> "${m.groupValues[1]} ***" }
+        out = out.replace(CARD) { m ->
+            val digits = m.value.filter(Char::isDigit)
+            if (digits.length in 13..19 && luhnValid(digits)) "XXXX XXXX XXXX ${digits.takeLast(4)}" else m.value
+        }
+        out = out.replace(AADHAAR_SPACED) { m ->
             val digits = m.value.filter(Char::isDigit)
             if (verhoeffValid(digits)) "XXXX XXXX ${digits.takeLast(4)}" else m.value
         }
@@ -27,12 +37,20 @@ object PrivacyFilter {
             out = out.replace(AADHAAR_PLAIN) { m -> if (verhoeffValid(m.value)) "XXXX XXXX ${m.value.takeLast(4)}" else m.value }
         }
         out = out.replace(PAN) { m -> "XXXXX${m.groupValues[2]}${m.groupValues[3]}" }
-        out = out.replace(CARD) { m ->
-            val digits = m.value.filter(Char::isDigit)
-            if (digits.length in 13..19 && luhnValid(digits)) "XXXX XXXX XXXX ${digits.takeLast(4)}" else m.value
-        }
         return out
     }
+
+    /**
+     * Word boxes keep only what the masked text keeps: a word with digits that the masking removed
+     * (the hidden part of an Aadhaar or card number) becomes X's.
+     */
+    fun maskWords(words: List<WordBox>, maskedText: String): List<WordBox> {
+        val kept = maskedText.split(Regex("""[\s,;:()]+""")).toHashSet()
+        return words.map { w -> if (w.text.count(Char::isDigit) >= 3 && w.text !in kept) w.copy(text = "X".repeat(w.text.length)) else w }
+    }
+
+    /** Text stored before card numbers were masked first: "XXXX XXXX 1234 5678" keeps only the last 4. */
+    fun remask(stored: String): String = mask(stored.replace(Regex("""XXXX XXXX \d{4} (\d{4})\b""")) { "XXXX XXXX XXXX ${it.groupValues[1]}" })
 
     fun luhnValid(digits: String): Boolean {
         var sum = 0
