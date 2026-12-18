@@ -156,6 +156,8 @@ class RuleBasedFactExtractor : FactExtractor {
     }
 
     companion object {
+        /** Raise when the rules change, so stored items are read again (IngestItemUseCase.refreshFacts). */
+        const val VERSION = 2
         private const val MAX_PER_KEY = 30
         private val CARD_FACTS = setOf("aadhaar", "pan", "dob")
         private val CHAT_PREFIX = Regex("""^\[?\d{1,2}/\d{1,2}/\d{2,4},? \d{1,2}:\d{2}(?:\s?[APap][Mm])?\]?\s*-?\s*""")

@@ -65,6 +65,7 @@ interface MemoryRepository {
     fun observeCount(): Flow<Int>
     suspend fun delete(id: String)
     suspend fun count(): Int
+    suspend fun ids(): List<String>
 }
 
 /** Backend the language model runs on, tried in this order; NPU only where a build for the SoC exists. */

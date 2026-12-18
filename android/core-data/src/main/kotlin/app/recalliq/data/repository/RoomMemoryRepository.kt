@@ -31,6 +31,7 @@ class RoomMemoryRepository(private val dao: MemoryDao) : MemoryRepository {
     override fun observeCount(): Flow<Int> = dao.observeCount()
     override suspend fun delete(id: String) = dao.delete(id)
     override suspend fun count() = dao.count()
+    override suspend fun ids() = dao.ids()
 
     /**
      * Small libraries are scanned whole: the ranker's typo and concept matching beats a

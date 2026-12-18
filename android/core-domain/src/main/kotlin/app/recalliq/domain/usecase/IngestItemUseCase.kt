@@ -1,5 +1,6 @@
 package app.recalliq.domain.usecase
 
+import app.recalliq.domain.model.ItemKind
 import app.recalliq.domain.model.MemoryItem
 import app.recalliq.domain.model.SourceKind
 import app.recalliq.domain.port.Embedder
@@ -23,23 +24,23 @@ class IngestItemUseCase(
     suspend operator fun invoke(raw: RawItem, read: OcrResult): Result {
         if (raw.source == SourceKind.SMS && PrivacyFilter.isOtp(read.text)) return Result.Skipped("one-time password")
         if (!READABLE.containsMatchIn(read.text)) return Result.Skipped("no readable text")
-        val text = PrivacyFilter.mask(read.text)
-        val extraction = extractor.extract(text)
-        val vector = embedder.embed("${extraction.title} ${extraction.kind.name.lowercase()} $text")
-        val item = MemoryItem(
-            id = raw.id,
-            source = raw.source,
-            savedAt = raw.savedAt,
-            kind = extraction.kind,
-            title = extraction.title,
-            text = text,
-            facts = extraction.facts,
-            words = read.words,
-            sourceUri = raw.uri,
-            vector = vector,
-        )
+        val item = analysed(MemoryItem(raw.id, raw.source, raw.savedAt, ItemKind.NOTE, "", PrivacyFilter.mask(read.text), words = read.words, sourceUri = raw.uri))
         repository.upsert(item)
         return Result.Indexed(item)
+    }
+
+    /** Reads facts again from the stored text after the rules change. No OCR, so it is quick. */
+    suspend fun refreshFacts(isStopped: () -> Boolean = { false }) {
+        for (id in repository.ids()) {
+            if (isStopped()) return
+            repository.get(id)?.let { repository.upsert(analysed(it)) }
+        }
+    }
+
+    private suspend fun analysed(item: MemoryItem): MemoryItem {
+        val extraction = extractor.extract(item.text)
+        val vector = embedder.embed("${extraction.title} ${extraction.kind.name.lowercase()} ${item.text}")
+        return item.copy(kind = extraction.kind, title = extraction.title, facts = extraction.facts, vector = vector)
     }
 
     private companion object {

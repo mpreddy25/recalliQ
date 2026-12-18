@@ -20,6 +20,7 @@ class InMemoryRepository : MemoryRepository {
     override fun observeCount(): Flow<Int> = items.map { it.size }
     override suspend fun delete(id: String) { items.value = items.value.filter { it.id != id } }
     override suspend fun count() = items.value.size
+    override suspend fun ids() = items.value.map { it.id }
 }
 
 val embedder = ConceptHashEmbedder()

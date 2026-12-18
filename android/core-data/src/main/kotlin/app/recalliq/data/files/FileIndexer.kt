@@ -10,7 +10,10 @@ import app.recalliq.domain.port.MemoryRepository
 import app.recalliq.domain.port.RawItem
 import app.recalliq.domain.usecase.IngestItemUseCase
 import kotlinx.coroutines.CancellationException
+import app.recalliq.domain.extract.RuleBasedFactExtractor
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -74,6 +77,12 @@ class FileIndexer(
         progress.update { it.copy(running = true) }
         var pending = progress.value.pending
         try {
+            if (prefs.getInt(FACTS_VERSION, 1) < RuleBasedFactExtractor.VERSION) {
+                Log.i(TAG, "refreshing facts")
+                val job = currentCoroutineContext()
+                ingest.refreshFacts { !job.isActive }
+                prefs.edit().putInt(FACTS_VERSION, RuleBasedFactExtractor.VERSION).apply()
+            }
             passes@ while (true) {
                 relist.set(false)
                 val files = connector.newItems(0).toList()
@@ -143,5 +152,6 @@ class FileIndexer(
         const val ENABLED = "enabled"
         const val PENDING = "pending"
         const val LAST_RUN = "lastRun"
+        const val FACTS_VERSION = "factsVersion"
     }
 }
