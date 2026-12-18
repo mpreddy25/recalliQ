@@ -46,3 +46,12 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 adb shell am instrument -w app.recalliq.test/androidx.test.runner.AndroidJUnitRunner
 ```
+
+## Extra sources (Privacy → Sources)
+
+Contacts, SMS and chat messages are each off until switched on, and are read on the phone only.
+SMS (`READ_SMS`) and Notification access are fine for sideloaded and enterprise builds, but Google Play
+allows `READ_SMS` only for default SMS apps and reviews notification-listener use, so a Play build
+would need a declaration or would drop these two sources. Chats from before Notification access was
+granted can be added with WhatsApp's *Export chat* → ReCalliQ. Cloud-only Google Photos are not
+reachable offline; photos saved on the phone are indexed with the other files.

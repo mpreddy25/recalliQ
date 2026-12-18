@@ -100,7 +100,7 @@ class RuleBasedFactExtractor : FactExtractor {
             kind = ItemKind.CONTACT
             title = lines.firstOrNull()
             lines.firstOrNull()?.let { facts += Fact("person", "Name", it) }
-            lines.getOrNull(2)?.let { facts += Fact("company", "Company", it) }
+            lines.getOrNull(2)?.takeIf { l -> l.none(Char::isDigit) && '@' !in l && ':' !in l }?.let { facts += Fact("company", "Company", it) }
             // One person's card: every number on it is theirs. A list or chat keeps per-line names.
             val person = lines.firstOrNull()
             if (person != null && owned.count { it.key == "phone" } <= 2) {

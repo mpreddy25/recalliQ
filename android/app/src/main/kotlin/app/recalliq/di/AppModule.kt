@@ -25,6 +25,8 @@ import app.recalliq.domain.port.MemoryRepository
 import app.recalliq.domain.port.ProfileStore
 import app.recalliq.data.security.EncryptedProfileStore
 import app.recalliq.domain.port.DocumentParser
+import app.recalliq.data.sources.TextSources
+import app.recalliq.domain.answer.PeopleInQuestion
 import app.recalliq.domain.port.OcrEngine
 import app.recalliq.domain.search.ConceptHashEmbedder
 import app.recalliq.domain.usecase.AskQuestionUseCase
@@ -89,8 +91,16 @@ object AppModule {
         IngestItemUseCase(repository, embedder, extractor)
 
     @Provides @Singleton
-    fun ask(repository: MemoryRepository, embedder: Embedder, slm: AnswerEngine, profile: ProfileStore): AskQuestionUseCase =
-        AskQuestionUseCase(repository, embedder, slm = slm, profile = { profile.load() })
+    fun ask(repository: MemoryRepository, embedder: Embedder, slm: AnswerEngine, profile: ProfileStore, sources: TextSources): AskQuestionUseCase =
+        AskQuestionUseCase(repository, embedder, slm = slm, profile = {
+            // Family typed in About you first, then relations found in Contacts for the rest.
+            val p = profile.load()
+            val known = p.family.mapNotNull { PeopleInQuestion.relationOf(it.relation) }.toSet()
+            p.copy(family = p.family + sources.familyFromContacts().filter { PeopleInQuestion.relationOf(it.relation) !in known })
+        })
+
+    @Provides @Singleton
+    fun textSources(@ApplicationContext context: Context, ingest: IngestItemUseCase): TextSources = TextSources(context, ingest)
 
     @Provides @Singleton
     fun profileStore(@ApplicationContext context: Context): ProfileStore = EncryptedProfileStore(context)

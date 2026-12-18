@@ -19,6 +19,7 @@ class RecalliqApp : Application() {
     @Inject lateinit var answerEngine: LiteRtLmAnswerEngine
     @Inject lateinit var models: ModelStore
     @Inject lateinit var fileIndexer: FileIndexer
+    @Inject lateinit var textSources: app.recalliq.data.sources.TextSources
 
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -28,6 +29,7 @@ class RecalliqApp : Application() {
             seeder.seedIfEmpty()
             // Carry on after the app was closed, and pick up files saved since.
             if (fileIndexer.isEnabled) IndexFilesWorker.start(this@RecalliqApp)
+            app.recalliq.sources.TextSourcesWorker.start(this@RecalliqApp, textSources)
         }
     }
 

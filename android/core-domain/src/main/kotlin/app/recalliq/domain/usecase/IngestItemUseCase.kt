@@ -22,7 +22,7 @@ class IngestItemUseCase(
     }
 
     suspend operator fun invoke(raw: RawItem, read: OcrResult): Result {
-        if (raw.source == SourceKind.SMS && PrivacyFilter.isOtp(read.text)) return Result.Skipped("one-time password")
+        if ((raw.source == SourceKind.SMS || raw.source == SourceKind.CHAT) && PrivacyFilter.isOtp(read.text)) return Result.Skipped("one-time password")
         if (!READABLE.containsMatchIn(read.text)) return Result.Skipped("no readable text")
         val text = PrivacyFilter.mask(read.text)
         val item = analysed(MemoryItem(raw.id, raw.source, raw.savedAt, ItemKind.NOTE, "", text, words = PrivacyFilter.maskWords(read.words, text), sourceUri = raw.uri))

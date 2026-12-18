@@ -1,7 +1,7 @@
 package app.recalliq.domain.model
 
 /** Where an item came from. See docs/ARCHITECTURE.md §6 for the full list. */
-enum class SourceKind { SCREENSHOT, PHOTO, PDF, SMS, CAMERA_SCAN, SHARED, SAMPLE, FILE }
+enum class SourceKind { SCREENSHOT, PHOTO, PDF, SMS, CAMERA_SCAN, SHARED, SAMPLE, FILE, CONTACT, CHAT }
 
 /** What the item is about, decided by the fact extractor. */
 enum class ItemKind { TRAVEL, WIFI, RECEIPT, BILL, CONTACT, ID, NOTE }

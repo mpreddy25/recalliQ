@@ -20,6 +20,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import app.recalliq.domain.model.ItemKind
+import app.recalliq.domain.model.SourceKind
 import app.recalliq.domain.privacy.PrivacyFilter
 import app.recalliq.security.NumberRevealer
 import app.recalliq.ui.theme.Teal
@@ -63,7 +64,15 @@ fun SourceActions(item: MemoryItem, copyValue: String? = null) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         // Copied on this phone only.
         copyValue?.let { v -> TextButton(onClick = { clipboard.setText(AnnotatedString(v)) }) { Text("Copy") } }
-        if (item.sourceUri == null) return@Row
+        if (item.sourceUri == null || item.source == SourceKind.CHAT) return@Row
+        if (item.source == SourceKind.CONTACT || item.source == SourceKind.SMS) {
+            // Opened in the Contacts or Messages app; there is no file to share.
+            TextButton(onClick = { SourceFiles.view(context, item) }) {
+                Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null)
+                Text(" Open")
+            }
+            return@Row
+        }
         TextButton(onClick = { guarded("Open this card") { SourceFiles.open(context, item) } }) {
             Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null)
             Text(" Open")
@@ -111,6 +120,12 @@ interface RevealEntryPoint { fun revealer(): NumberRevealer }
 private fun revealer(context: Context) = EntryPointAccessors.fromApplication(context.applicationContext, RevealEntryPoint::class.java).revealer()
 
 object SourceFiles {
+    fun view(context: Context, item: MemoryItem) {
+        val uri = Uri.parse(item.sourceUri ?: return)
+        val view = if (item.source == SourceKind.SMS) Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_MESSAGING) else Intent(Intent.ACTION_VIEW, uri)
+        start(context, view)
+    }
+
     fun open(context: Context, item: MemoryItem) {
         val (uri, mime) = contentUri(context, item) ?: return missing(context)
         val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
