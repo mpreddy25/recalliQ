@@ -6,6 +6,7 @@ import app.recalliq.domain.model.MemoryItem
 import app.recalliq.domain.model.SourceKind
 import app.recalliq.domain.model.WordBox
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 
 // The domain owns these interfaces. :core-data and :app implement them.
 
@@ -75,6 +76,10 @@ interface AnswerEngine {
     val isAvailable: Boolean
     val backend: LlmBackend?
     fun answer(question: String, context: List<MemoryItem>): Flow<String>
+    /** True while a model is in memory, so a quick extra question costs no load time. */
+    val isLoaded: Boolean get() = false
+    /** Runs a raw prompt, for short internal questions such as picking between candidates. */
+    fun complete(prompt: String): Flow<String> = emptyFlow()
     /** Free the model's memory. Called after the idle timeout. */
     suspend fun unload()
 }

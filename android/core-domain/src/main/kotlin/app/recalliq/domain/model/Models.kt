@@ -4,10 +4,13 @@ package app.recalliq.domain.model
 enum class SourceKind { SCREENSHOT, PHOTO, PDF, SMS, CAMERA_SCAN, SHARED, SAMPLE, FILE }
 
 /** What the item is about, decided by the fact extractor. */
-enum class ItemKind { TRAVEL, WIFI, RECEIPT, BILL, CONTACT, NOTE }
+enum class ItemKind { TRAVEL, WIFI, RECEIPT, BILL, CONTACT, ID, NOTE }
 
-/** One labelled value read from an item, e.g. key = "pnr", label = "PNR", value = "SB4KRT". */
-data class Fact(val key: String, val label: String, val value: String)
+/**
+ * One labelled value read from an item, e.g. key = "pnr", label = "PNR", value = "SB4KRT".
+ * [holder] is the person a phone or ID number belongs to, when the text says so.
+ */
+data class Fact(val key: String, val label: String, val value: String, val holder: String? = null)
 
 /** A recognised word and its box in the source image, used to highlight the answer. */
 data class WordBox(val text: String, val x: Int, val y: Int, val w: Int, val h: Int)
@@ -55,6 +58,12 @@ sealed interface Answer {
 
     /** The asked fact was found in several equally relevant items, newest first. */
     data class Several(val answers: List<Exact>) : Answer
+
+    /** One answer for a person's number or ID, with up to two other possible matches. */
+    data class Best(val best: Exact, val others: List<Exact>, val ambiguous: Boolean) : Answer
+
+    /** The name appears in these items, but none of them ties a matching number to it. */
+    data class Mentions(val items: List<MemoryItem>) : Answer
 
     /** Written by the on-device language model from the cited items. */
     data class Generated(val text: String, val citations: List<MemoryItem>) : Answer

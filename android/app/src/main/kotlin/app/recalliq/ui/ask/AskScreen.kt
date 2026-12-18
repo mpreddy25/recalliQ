@@ -32,8 +32,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -122,6 +126,25 @@ private fun AnswerCard(result: AskResult, onOpenItem: (String, String?) -> Unit)
                     Text("Nothing saved on this phone matches that. ReCalliQ doesn't guess.")
                 }
                 is Answer.Exact -> ExactAnswer(a, onOpenItem)
+                is Answer.Best -> {
+                    ExactAnswer(a.best, onOpenItem)
+                    if (a.others.isNotEmpty()) {
+                        var open by remember(a) { mutableStateOf(false) }
+                        TextButton(onClick = { open = !open }) {
+                            Text(if (open) "Hide other possible matches" else "Other possible matches (${a.others.size})")
+                        }
+                        if (open) a.others.forEach { one ->
+                            OutlinedCard(Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { ExactAnswer(one, onOpenItem) }
+                            }
+                        }
+                    }
+                }
+                is Answer.Mentions -> {
+                    Text("No exact match", style = MaterialTheme.typography.titleLarge)
+                    Text("No number on this phone is tied to that name. Other places this name appears:")
+                    a.items.forEach { item -> SourceRow("${item.title} · ${item.kind.label()} · saved ${item.savedOn}") { onOpenItem(item.id, null) } }
+                }
                 is Answer.Several -> {
                     Text("${a.answers.size} matches, newest first", style = MaterialTheme.typography.titleMedium)
                     a.answers.forEach { one ->

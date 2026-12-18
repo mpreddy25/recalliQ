@@ -36,12 +36,20 @@ class RuleBasedFactExtractor : FactExtractor {
         Pattern("amount", "Amount", Regex("""^\s*(\d{1,3}(?:,\d{2,3})+(?:\.\d{2})?)\s*$""", RegexOption.MULTILINE)),
         Pattern("payee", "Paid to", Regex("""\bPaid to[\s:]*([^\n]+)""", i)),
         Pattern("upiRef", "UPI reference", Regex("""\b(?:UPI Ref(?:erence)?|UTR)(?:\s*(?:no|id))?\.?[\s:]*(\d{8,})""", i)),
-        Pattern("email", "Email", Regex("""([\w.+-]+@[\w-]+\.[\w.-]*\w)""")),
-        Pattern("phone", "Phone", Regex("""((?:\+91[\s-]?)?[6-9]\d{4}[\s-]?\d{5})\b""")),
+        Pattern("dob", "Date of birth", Regex("""(?:DOB|Date of Birth|Birth Date|जन्म तिथि)[^\d\n]{0,20}(\d{1,2}[-/.]\d{1,2}[-/.]\d{4})""", i)),
         Pattern("invoice", "Invoice number", Regex("""\bInvoice\s*(?:no|number)\.?[\s:]*([A-Z0-9/-]+)""", i)),
         Pattern("consumer", "Consumer number", Regex("""\bConsumer\s*(?:no|number)\.?[\s:]*([\d ]+\d)""", i)),
         Pattern("units", "Units consumed", Regex("""\bUnits(?:\s*consumed)?[\s:]*(\d+)""", i)),
         Pattern("date", "Date", Regex("($date)")),
+    )
+
+    /** Numbers a person owns. Every occurrence is kept, each tied to the name next to it if there is one. */
+    private val personal = listOf(
+        Pattern("phone", "Phone", Regex("""((?:\+91[\s-]?)?[6-9]\d{4}[\s-]?\d{5})\b""")),
+        Pattern("email", "Email", Regex("""([\w.+-]+@[\w-]+\.[\w.-]*\w)""")),
+        // PrivacyFilter has already masked these to their last 4 characters.
+        Pattern("aadhaar", "Aadhaar", Regex("""(XXXX XXXX \d{4})""")),
+        Pattern("pan", "PAN", Regex("""\b(XXXXX\d{4}[A-Z])\b""")),
     )
 
     private val kinds = listOf(
@@ -58,6 +66,8 @@ class RuleBasedFactExtractor : FactExtractor {
             if (value(p.key) != null) continue
             p.regex.find(text)?.let { facts += Fact(p.key, p.label, it.groupValues[1].trim()) }
         }
+        val owned = personalFacts(text)
+        facts += owned
         val amountIndex = facts.indexOfFirst { it.key == "amount" }
         if (amountIndex >= 0) {
             val spelled = amountInWords(text)
@@ -67,14 +77,25 @@ class RuleBasedFactExtractor : FactExtractor {
 
         val lines = text.split('\n').map { it.trim() }.filter { LETTERS.containsMatchIn(it) }
         val place = lines.firstOrNull() ?: "Untitled"
-        val match = kinds.firstOrNull { it.third.containsMatchIn(text) }
-        var kind = match?.first
-        var title: String? = match?.second
-        if (kind == null && (value("phone") != null || value("email") != null)) {
+        val card = idCard(text, value("aadhaar"), value("pan"))
+        val match = if (card != null) null else kinds.firstOrNull { it.third.containsMatchIn(text) }
+        var kind = if (card != null) ItemKind.ID else match?.first
+        var title: String? = card ?: match?.second
+        if (card != null) {
+            cardHolder(lines)?.let { holder ->
+                facts += Fact("person", "Name", holder)
+                facts.replaceAll { if (it.key in CARD_FACTS && it.holder == null) it.copy(holder = holder) else it }
+            }
+        } else if (kind == null && (value("phone") != null || value("email") != null)) {
             kind = ItemKind.CONTACT
             title = lines.firstOrNull()
             lines.firstOrNull()?.let { facts += Fact("person", "Name", it) }
             lines.getOrNull(2)?.let { facts += Fact("company", "Company", it) }
+            // One person's card: every number on it is theirs. A list or chat keeps per-line names.
+            val person = lines.firstOrNull()
+            if (person != null && owned.count { it.key == "phone" } <= 2) {
+                facts.replaceAll { if (it.key == "phone" || it.key == "email") it.copy(holder = it.holder ?: person) else it }
+            }
         }
         when (kind) {
             ItemKind.RECEIPT -> value("payee")?.let { title = it }
@@ -84,6 +105,45 @@ class RuleBasedFactExtractor : FactExtractor {
             else -> Unit
         }
         return Extraction(kind ?: ItemKind.NOTE, title ?: place, facts)
+    }
+
+    private fun personalFacts(text: String): List<Fact> {
+        val lines = text.split('\n')
+        val found = mutableListOf<Fact>()
+        for (p in personal) {
+            lines.forEachIndexed { n, line ->
+                for (m in p.regex.findAll(line)) {
+                    if (found.count { it.key == p.key } >= MAX_PER_KEY) return@forEachIndexed
+                    val value = m.groupValues[1].trim()
+                    if (found.any { it.key == p.key && it.value == value }) continue
+                    found += Fact(p.key, p.label, value, holderNear(lines, n, m.range.first))
+                }
+            }
+        }
+        return found
+    }
+
+    /** The name written before the number on its line ("Ravi: 98…", "Mobile Ravi 98…"), or alone on the line above. */
+    private fun holderNear(lines: List<String>, n: Int, at: Int): String? {
+        val before = lines[n].substring(0, at).replace(CHAT_PREFIX, "")
+        personName(before)?.let { return it }
+        val rest = (lines[n].substring(0, at) + lines[n].substring(at).replace(Regex("""^\S+"""), "")).replace(LABELS, "")
+        if (rest.isNotBlank()) return null
+        return lines.getOrNull(n - 1)?.let(::personName)
+    }
+
+    private fun idCard(text: String, aadhaar: String?, pan: String?): String? = when {
+        aadhaar != null && AADHAAR_ISSUER.containsMatchIn(text) && CARD_DETAILS.containsMatchIn(text) -> "Aadhaar card"
+        pan != null && Regex("income tax department|permanent account number", i).containsMatchIn(text) -> "PAN card"
+        else -> null
+    }
+
+    /** The "Name" field, else the name line just above the date of birth. */
+    private fun cardHolder(lines: List<String>): String? {
+        lines.firstNotNullOfOrNull { NAME_FIELD.find(it)?.groupValues?.get(1)?.let(::personName) }?.let { return it }
+        val dob = lines.indexOfFirst { CARD_DETAILS.containsMatchIn(it) }
+        if (dob < 0) return null
+        return (dob - 1 downTo maxOf(0, dob - 3)).asSequence().map { lines[it] }.firstNotNullOfOrNull(::personName)
     }
 
     private fun billTitle(text: String, seller: String): String {
@@ -96,6 +156,30 @@ class RuleBasedFactExtractor : FactExtractor {
     }
 
     companion object {
+        private const val MAX_PER_KEY = 30
+        private val CARD_FACTS = setOf("aadhaar", "pan", "dob")
+        private val CHAT_PREFIX = Regex("""^\[?\d{1,2}/\d{1,2}/\d{2,4},? \d{1,2}:\d{2}(?:\s?[APap][Mm])?\]?\s*-?\s*""")
+        private val LABELS = Regex("""(?i)\b(mobile|mob|phone|ph|tel|cell|contact|whatsapp|email|e-mail|no|number)\b|[\s:.,()+-]""")
+        private val AADHAAR_ISSUER = Regex("""unique identification authority|government of india|भारत सरकार|आधार|aadhaa?r""", RegexOption.IGNORE_CASE)
+        private val CARD_DETAILS = Regex("""\b(dob|date of birth|year of birth|male|female)\b|जन्म|पुरुष|महिला""", RegexOption.IGNORE_CASE)
+        private val NAME_FIELD = Regex("""^\s*Name\s*[:/-]?\s*(.+)$""", RegexOption.IGNORE_CASE)
+        private val NOT_NAMES = setOf(
+            "government", "india", "income", "tax", "department", "permanent", "account", "number", "card", "unique",
+            "identification", "authority", "address", "signature", "father", "issue", "date", "dob", "male", "female", "dear",
+            "your", "the", "and", "hello", "hi", "thanks", "call", "me", "at", "is", "of", "to",
+        )
+
+        /** "Ravi", "Brother - Ravi", "PRADEEP KUMAR"; not sentences, numbers or document headings. */
+        fun personName(raw: String): String? {
+            val words = raw.replace(LABELS_ONLY, " ").split(' ', '-', ':', ',').map { it.trim('.', ' ') }.filter { it.isNotEmpty() }
+            if (words.isEmpty() || words.size > 4) return null
+            if (words.any { w -> !w.all { it.isLetter() || it == '.' } || w.lowercase() in NOT_NAMES }) return null
+            // Names are capitalised ("Ravi said" is not one); scripts without case, like Devanagari, pass.
+            if (words.any { it.first().isLowerCase() } || words.none { it.length >= 3 }) return null
+            return words.joinToString(" ")
+        }
+
+        private val LABELS_ONLY = Regex("""(?i)\b(mobile|mob|phone|ph|tel|cell|contact|whatsapp|email|e-mail|name|no|number)\b\.?""")
         private val LETTERS = Regex("[A-Za-z]{3}")
         private val TRIP = Regex("""^(.+? to .+)$""", setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE))
 

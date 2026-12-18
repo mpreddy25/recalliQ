@@ -48,6 +48,7 @@ fun ItemKind.label(): String = when (this) {
     ItemKind.RECEIPT -> "Receipt"
     ItemKind.BILL -> "Bill"
     ItemKind.CONTACT -> "Contact"
+    ItemKind.ID -> "ID card"
     ItemKind.NOTE -> "Note"
 }
 
@@ -57,5 +58,6 @@ fun MemoryItem.headline(): String? = when (kind) {
     ItemKind.WIFI -> fact("network")
     ItemKind.RECEIPT, ItemKind.BILL -> fact("amount")
     ItemKind.CONTACT -> fact("phone") ?: fact("email")
+    ItemKind.ID -> fact("person")
     ItemKind.NOTE -> null
 }

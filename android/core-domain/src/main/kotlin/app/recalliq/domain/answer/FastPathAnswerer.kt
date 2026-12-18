@@ -14,9 +14,13 @@ import app.recalliq.domain.model.MemoryItem
 class FastPathAnswerer(private val minCoverage: Double = MIN_COVERAGE) {
 
     fun answer(query: String, hits: List<Hit>): Answer {
+        val asked = INTENTS.firstOrNull { it.first.containsMatchIn(query) }?.second.orEmpty()
+        // Before the coverage gate: a number tied to the asked name is strong evidence on its own.
+        if (asked.isNotEmpty() && asked.all { it in PERSON_FACTS }) {
+            PersonFactResolver(minCoverage).resolve(query, asked, hits, ::sentenceFor)?.let { return it }
+        }
         val top = hits.firstOrNull()
         if (top == null || top.coverage < minCoverage) return Answer.NotFound
-        val asked = INTENTS.firstOrNull { it.first.containsMatchIn(query) }?.second.orEmpty()
         val direct = directAnswers(asked, hits.filter { it.coverage >= maxOf(minCoverage, top.coverage * PEER_COVERAGE) })
         if (direct.size > 1) return Answer.Several(direct)
         if (direct.size == 1) return direct.single()
@@ -56,7 +60,11 @@ class FastPathAnswerer(private val minCoverage: Double = MIN_COVERAGE) {
             "seat" -> "You are in seat $value."
             "password" -> get("network")?.let { "For the network $it." } ?: "From ${item.title}."
             "dueDate" -> "${item.title} is due on $value${get("amount")?.let { ". Amount: $it" } ?: ""}."
-            "phone", "email", "person" -> listOfNotNull(get("person"), get("company")).joinToString(", ").ifEmpty { item.title }
+            "aadhaar" -> "Aadhaar${fact.holder?.let { " of $it" } ?: ""}. Only the last 4 digits are stored; open the card to see the full number."
+            "pan" -> "PAN${fact.holder?.let { " of $it" } ?: ""}. Only the last 4 characters are stored; open the card to see the full number."
+            "dob" -> "Date of birth${fact.holder?.let { " of $it" } ?: ""}."
+            "phone", "email" -> fact.holder ?: listOfNotNull(get("person"), get("company")).joinToString(", ").ifEmpty { item.title }
+            "person" -> listOfNotNull(get("person"), get("company")).joinToString(", ").ifEmpty { item.title }
             else -> "From ${item.title}."
         }
     }
@@ -68,7 +76,12 @@ class FastPathAnswerer(private val minCoverage: Double = MIN_COVERAGE) {
         private val i = RegexOption.IGNORE_CASE
 
         /** Question pattern -> fact keys to try, in order. First pattern that matches wins. */
+        private val PERSON_FACTS = setOf("phone", "email", "aadhaar", "pan", "dob")
+
         private val INTENTS: List<Pair<Regex, List<String>>> = listOf(
+            Regex("""aadh?a?a?r|\buid\b|आधार""", i) to listOf("aadhaar"),
+            Regex("""\bpan\b""", i) to listOf("pan"),
+            Regex("""date of birth|\bdob\b|birthday|\bborn\b""", i) to listOf("dob"),
             Regex("compressor", i) to listOf("compressor"),
             Regex("""pass(word|code)|\bpwd\b""", i) to listOf("password"),
             Regex("""\bpnr\b|booking (ref|code|number)""", i) to listOf("pnr"),
@@ -96,6 +109,7 @@ class FastPathAnswerer(private val minCoverage: Double = MIN_COVERAGE) {
             ItemKind.RECEIPT to listOf("amount"),
             ItemKind.BILL to listOf("amount"),
             ItemKind.CONTACT to listOf("phone", "email"),
+            ItemKind.ID to listOf("aadhaar", "pan"),
             ItemKind.NOTE to emptyList(),
         )
     }

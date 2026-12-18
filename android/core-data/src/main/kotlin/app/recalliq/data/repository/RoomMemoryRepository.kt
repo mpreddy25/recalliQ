@@ -39,9 +39,11 @@ class RoomMemoryRepository(private val dao: MemoryDao) : MemoryRepository {
      */
     override suspend fun candidates(query: String): List<MemoryItem> {
         if (dao.count() <= FULL_SCAN_LIMIT) return dao.all().map { it.toDomain() }
-        val words = Terms.words(query).distinct().take(8)
+        // Synonyms and a shorter prefix, so "aadhar" still finds "Aadhaar" and "cost" finds "amount".
+        val words = Terms.words(query).distinct().take(8).flatMap(Terms::variants)
+            .map { it.replace("\"", "").let { w -> if (w.length > 5) w.dropLast(2) else w } }.distinct()
         val fts = if (words.isEmpty()) emptyList() else runCatching {
-            val match = words.joinToString(" OR ") { "\"${it.replace("\"", "")}\"*" }
+            val match = words.joinToString(" OR ") { "\"$it\"*" }
             dao.raw(
                 SimpleSQLiteQuery(
                     "SELECT $SEARCH_COLUMNS FROM memory JOIN memory_fts ON memory.rowid = memory_fts.rowid " +
@@ -55,7 +57,7 @@ class RoomMemoryRepository(private val dao: MemoryDao) : MemoryRepository {
 
     private companion object {
         const val FULL_SCAN_LIMIT = 5_000
-        const val FTS_LIMIT = 400
+        const val FTS_LIMIT = 1_000
         const val RECENT_LIMIT = 200
     }
 }
@@ -67,7 +69,7 @@ internal fun MemoryItem.toEntity() = MemoryEntity(
     kind = kind.name,
     title = title,
     text = text,
-    factsJson = JSONArray(facts.map { JSONObject().put("key", it.key).put("label", it.label).put("value", it.value) }).toString(),
+    factsJson = JSONArray(facts.map { JSONObject().put("key", it.key).put("label", it.label).put("value", it.value).putOpt("holder", it.holder) }).toString(),
     wordsJson = JSONArray(words.map { JSONObject().put("t", it.text).put("x", it.x).put("y", it.y).put("w", it.w).put("h", it.h) }).toString(),
     sourceUri = sourceUri,
     vector = VectorMath.toInt8(vector),
@@ -76,7 +78,7 @@ internal fun MemoryItem.toEntity() = MemoryEntity(
 
 internal fun MemoryEntity.toDomain(): MemoryItem {
     val facts = JSONArray(factsJson).let { a ->
-        List(a.length()) { a.getJSONObject(it).let { o -> Fact(o.getString("key"), o.getString("label"), o.getString("value")) } }
+        List(a.length()) { a.getJSONObject(it).let { o -> Fact(o.getString("key"), o.getString("label"), o.getString("value"), o.optString("holder").ifEmpty { null }) } }
     }
     val words = JSONArray(wordsJson).let { a ->
         List(a.length()) { a.getJSONObject(it).let { o -> WordBox(o.getString("t"), o.getInt("x"), o.getInt("y"), o.getInt("w"), o.getInt("h")) } }

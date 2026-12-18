@@ -37,7 +37,7 @@ class RecallTest {
         val (repo, _) = seededRepository()
         val ask = AskQuestionUseCase(repo, embedder)
         val failures = cases.mapNotNull { (q, id, value) ->
-            val a = ask(q).answer
+            val a = ask(q).answer.let { if (it is Answer.Best) it.best else it }
             if (a is Answer.Exact && a.item.id == id && a.value == value) null else "$q -> $a"
         }
         assertEquals(emptyList(), failures)

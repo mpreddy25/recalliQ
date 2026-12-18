@@ -11,6 +11,7 @@ import app.recalliq.domain.port.MemoryRepository
 import app.recalliq.domain.search.HybridRanker
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.fold
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Fast path first, language model only when needed:
@@ -29,7 +30,7 @@ class AskQuestionUseCase(
     suspend operator fun invoke(question: String): AskResult {
         val started = nowMs()
         val hits = ranker.rank(repository.candidates(question), embedder.embed(question), question, limit = MAX_HITS)
-        val fast = fastPath.answer(question, hits)
+        val fast = fastPath.answer(question, hits).let { if (it is Answer.Best && it.ambiguous) pickWithModel(question, it) else it }
         val needsModel = fast is Answer.Exact && !fast.direct
         if (!needsModel || slm == null || !slm.isAvailable) {
             return AskResult(fast, hits, nowMs() - started, AnswerEngineKind.FAST_PATH)
@@ -51,7 +52,34 @@ class AskQuestionUseCase(
         return AskResult(answer, hits, nowMs() - started, if (text.isEmpty()) AnswerEngineKind.FAST_PATH else engine)
     }
 
+    /**
+     * Two equally good candidates for a person's number: if a model is already in memory, let it
+     * pick by index. Anything but a valid index, or a slow reply, keeps the ranker's order.
+     */
+    private suspend fun pickWithModel(question: String, best: Answer.Best): Answer.Best {
+        if (slm == null || !slm.isLoaded) return best
+        val all = listOf(best.best) + best.others
+        val prompt = BuildPrompt.choice(question, all.map { "${it.value} (${it.sentence}) from ${it.item.title}: ${snippet(it)}" })
+        val reply = try {
+            withTimeoutOrNull(PICK_TIMEOUT_MS) { slm.complete(prompt).fold(StringBuilder()) { sb, t -> sb.append(t) }.toString() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+        val index = reply?.let { Regex("""\d+""").find(it)?.value?.toIntOrNull() }?.minus(1) ?: return best
+        if (index !in all.indices) return best
+        return Answer.Best(all[index], all.filterIndexed { i, _ -> i != index }, ambiguous = false)
+    }
+
+    private fun snippet(a: Answer.Exact): String {
+        val text = a.item.text
+        val at = text.indexOf(a.value).coerceAtLeast(0)
+        return text.substring((at - 60).coerceAtLeast(0), (at + 60).coerceAtMost(text.length)).replace('\n', ' ')
+    }
+
     private companion object {
+        const val PICK_TIMEOUT_MS = 1_500L
         const val MAX_CONTEXT_ITEMS = 3
         /** High enough to list every ticket or payment a person is likely to ask about at once. */
         const val MAX_HITS = 50

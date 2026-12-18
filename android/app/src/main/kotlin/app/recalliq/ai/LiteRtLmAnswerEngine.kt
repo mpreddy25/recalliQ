@@ -62,13 +62,17 @@ class LiteRtLmAnswerEngine(
     override val backend: LlmBackend?
         get() = _loaded.value ?: models.active.value?.let { file -> profile.backendLadder.firstOrNull { it.name !in failed(file) } }
 
-    override fun answer(question: String, context: List<MemoryItem>): Flow<String> = flow {
+    override val isLoaded: Boolean get() = _loaded.value != null
+
+    override fun answer(question: String, context: List<MemoryItem>): Flow<String> = complete(BuildPrompt(question, context))
+
+    override fun complete(prompt: String): Flow<String> = flow {
         mutex.withLock {
             idleJob?.cancel()
             try {
                 val eng = ensureLoaded() ?: return@withLock
                 eng.createConversation(CONVERSATION).use { conversation ->
-                    conversation.sendMessageAsync(BuildPrompt(question, context)).collect { emit(it.toString()) }
+                    conversation.sendMessageAsync(prompt).collect { emit(it.toString()) }
                 }
             } finally {
                 idleJob = scope.launch { delay(idleMs); unload() }

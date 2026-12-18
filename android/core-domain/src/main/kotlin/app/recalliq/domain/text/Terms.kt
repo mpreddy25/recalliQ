@@ -24,6 +24,7 @@ object Terms {
         "grocery" to "grocery groceries kirana store shop supermarket",
         "electricity" to "electricity electric power current units",
         "due" to "due deadline overdue late",
+        "aadhaar" to "aadhaar aadhar adhaar adhar uid",
     )
     private val WORD_TO_CONCEPT: Map<String, String> =
         CONCEPTS.flatMap { (concept, words) -> words.split(' ').map { it to "#$concept" } }.toMap()
@@ -42,6 +43,10 @@ object Terms {
         .replace(POSSESSIVE, "")
 
     private fun singular(w: String) = if (w.length > 4 && w.endsWith("s") && !w.endsWith("ss")) w.dropLast(1) else w
+
+    /** Other words for the same concept, for keyword search. */
+    fun variants(word: String): List<String> =
+        WORD_TO_CONCEPT[word]?.let { CONCEPTS.getValue(it.drop(1)).split(' ') } ?: listOf(word)
 
     /** Meaningful words, in order. */
     fun words(text: String): List<String> = WORD.findAll(normalize(text)).map { it.value }

@@ -18,4 +18,12 @@ object BuildPrompt {
         append("Question: ").appendLine(question)
         append("Answer:")
     }
+
+    /** Asks the model to pick one numbered candidate. The reply is checked, never shown. */
+    fun choice(question: String, candidates: List<String>): String = buildString {
+        appendLine("Which candidate answers the question? Reply with the candidate number only, or none.")
+        append("Question: ").appendLine(question)
+        candidates.forEachIndexed { i, c -> appendLine("${i + 1}. ${c.take(MAX_CHARS_PER_ITEM / 3)}") }
+        append("Candidate number:")
+    }
 }
