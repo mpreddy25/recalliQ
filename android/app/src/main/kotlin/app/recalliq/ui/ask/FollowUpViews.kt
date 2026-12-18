@@ -65,32 +65,35 @@ internal fun NotRight(best: Answer.Exact, others: List<Answer.Exact>, topic: Str
     }
 }
 
-private val RELATIONS = listOf("Brother", "Younger brother", "Elder brother", "Sister", "Father", "Mother", "Wife", "Husband", "Son", "Daughter", "Uncle", "Aunt", "Friend")
+private val RELATIONS = listOf("Younger brother", "Elder brother", "Younger sister", "Elder sister", "Father", "Mother", "Wife", "Husband", "Son", "Daughter", "Uncle", "Aunt", "Cousin", "Friend", AskViewModel.SOMEONE_ELSE)
 
-/** "Who is chinnanna?": a family member, a relation or a contact name. Saved as a word only this phone knows. */
+/**
+ * "Who is chinnanna?": first the relation (younger brother, uncle…), then the person from About you or
+ * Contacts. Saved as a word only this phone knows, and the person joins the family list.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun WhoIsAnswer(a: Answer.WhoIs, vm: AskViewModel) {
     val family by produceState(emptyList<app.recalliq.domain.model.FamilyMember>()) { value = vm.family() }
+    var relation by remember(a) { mutableStateOf<String?>(null) }
     var typed by remember(a) { mutableStateOf("") }
     var suggestions by remember(a) { mutableStateOf(emptyList<String>()) }
     LaunchedEffect(typed) { suggestions = vm.suggest(typed.trim()) }
     Text(a.question, style = MaterialTheme.typography.titleLarge)
     Text("Tell me once and I'll remember it on this phone.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    if (family.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        family.forEach { f -> AssistChip(onClick = { vm.teach(a.term, f.name) }, label = { Text("${f.name} (${f.relation})") }) }
-    }
-    OutlinedTextField(typed, { typed = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("Their name, as saved in Contacts") })
-    if (suggestions.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        suggestions.forEach { n -> AssistChip(onClick = { vm.teach(a.term, n) }, label = { Text(n) }) }
-    }
-    if (typed.isNotBlank()) Button(onClick = { vm.teach(a.term, typed) }) { Text("Save") }
-    Text("Or a relation:", style = MaterialTheme.typography.bodySmall)
+    Text("${a.term.replaceFirstChar(Char::titlecase)} is my:", style = MaterialTheme.typography.titleSmall)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        RELATIONS.forEach { r ->
-            val key = PeopleInQuestion.relationOf(r.substringAfterLast(' ')) ?: r.lowercase()
-            AssistChip(onClick = { vm.teach(a.term, PeopleInQuestion.RELATION_PREFIX + key) }, label = { Text(r) })
-        }
+        RELATIONS.forEach { r -> FilterChip(selected = relation == r, onClick = { relation = r }, label = { Text(r) }) }
     }
+    val r = relation ?: return
+    val key = PeopleInQuestion.relationOf(r.substringAfterLast(' ')) ?: r.lowercase()
+    val sameRelation = family.filter { PeopleInQuestion.relationOf(it.relation) == key }
+    Text("Who is your ${r.lowercase()}?", style = MaterialTheme.typography.titleSmall)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        (sameRelation.map { it.name } + suggestions).distinct().forEach { n -> AssistChip(onClick = { vm.teach(a.term, n, r) }, label = { Text(n) }) }
+    }
+    OutlinedTextField(typed, { typed = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("Search Contacts or type the name") })
+    var phone by remember(a) { mutableStateOf("") }
+    if (r == AskViewModel.SOMEONE_ELSE) OutlinedTextField(phone, { phone = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("Phone number (optional)") })
+    if (typed.isNotBlank()) Button(onClick = { vm.teach(a.term, typed, r, phone.ifBlank { null }) }) { Text("Save") }
 }
-

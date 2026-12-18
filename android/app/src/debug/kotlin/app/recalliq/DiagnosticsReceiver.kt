@@ -112,6 +112,8 @@ class DiagnosticsReceiver : BroadcastReceiver() {
     }
 
     private suspend fun quick() {
+        val contacts = repository.ofKind(ItemKind.CONTACT, 5000)
+        Log.i(TAG, "contactItems=${contacts.size} fromContacts=${contacts.count { it.source == app.recalliq.domain.model.SourceKind.CONTACT }} withTitle=${contacts.count { it.title.isNotBlank() }} startingWithA=${contacts.count { c -> c.title.split(' ').any { it.startsWith("a", true) } }}")
         val offers = app.recalliq.domain.answer.OfferTracker.all(repository.ofKind(ItemKind.OFFER, 2000), java.time.LocalDate.now())
         Log.i(TAG, "offers merged=${offers.size} active=${offers.count { it.active }} byCategory=${offers.groupingBy { it.category }.eachCount()} bySource=${offers.groupingBy { it.item.source }.eachCount()}")
         val bills = app.recalliq.domain.answer.BillTracker.all(repository.ofKind(ItemKind.BILL, 2000) + repository.ofKind(ItemKind.RECEIPT, 2000), java.time.LocalDate.now())

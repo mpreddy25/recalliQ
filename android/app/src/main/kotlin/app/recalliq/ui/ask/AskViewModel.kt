@@ -10,6 +10,7 @@ import app.recalliq.domain.model.AskResult
 import app.recalliq.domain.model.SourceKind
 import app.recalliq.domain.port.OcrEngine
 import app.recalliq.domain.answer.FollowUp
+import app.recalliq.domain.answer.PeopleInQuestion
 import app.recalliq.domain.model.FamilyMember
 import app.recalliq.domain.model.ItemKind
 import app.recalliq.domain.port.MemoryRepository
@@ -58,9 +59,18 @@ class AskViewModel @Inject constructor(
     fun correct(topic: String, itemId: String) = viewModelScope.launch { profiles.save(FollowUp.picked(profiles.load(), topic, "item:$itemId")) }
 
     /** "Who is chinnanna?" answered with a name or a relation: saved, then the question is asked again. */
-    fun teach(term: String, target: String) = viewModelScope.launch {
+    fun teach(term: String, target: String, relation: String? = null, phone: String? = null) = viewModelScope.launch {
         val p = profiles.load()
-        profiles.save(p.copy(aliases = p.aliases + (term.lowercase() to target.trim())))
+        val name = target.trim()
+        // Someone not in Contacts: their number is saved as a small note on the phone, so it can be answered.
+        phone?.filter { it.isDigit() || it == '+' }?.takeIf { it.length >= 10 }?.let { number ->
+            val raw = RawItem("taught-" + name.lowercase().replace(' ', '-'), SourceKind.SHARED, "taught:$name", "text/plain", LocalDate.now().toString() + "T00:00", "$name\nMobile: $number")
+            ingest(raw, app.recalliq.domain.port.OcrResult(raw.text.orEmpty(), emptyList()))
+            contactNames = null
+        }
+        // "Younger brother: Anil Kumar" also joins the family list, so "my brother" works too.
+        val family = if (relation != null && relation != SOMEONE_ELSE && p.family.none { it.name.equals(name, true) }) p.family + FamilyMember(relation, name) else p.family
+        profiles.save(p.copy(aliases = p.aliases + (term.lowercase() to name), family = family))
         submit()
     }
 
@@ -68,11 +78,17 @@ class AskViewModel @Inject constructor(
 
     private var contactNames: List<String>? = null
 
+    companion object { const val SOMEONE_ELSE = "Someone else" }
+
     /** Saved contact names that start with what is typed, for the "Who is …?" box. */
     suspend fun suggest(typed: String): List<String> {
-        if (typed.length < 2) return emptyList()
         val names = contactNames ?: withContext(Dispatchers.Default) { repository.ofKind(ItemKind.CONTACT, 5000).map { it.title }.distinct() }.also { contactNames = it }
-        return names.filter { n -> n.split(' ').any { it.startsWith(typed, ignoreCase = true) } }.take(6)
+        if (typed.length < 2) {
+            // Nothing typed: contacts that share the user's surname, or saved under a family word.
+            val surname = profiles.load().name.trim().split(' ').filter { it.length > 2 }.map { it.lowercase() }.toSet()
+            return names.filter { n -> n.split(' ').any { w -> w.lowercase() in surname || PeopleInQuestion.relationOf(w) != null } }.take(10)
+        }
+        return names.filter { n -> n.split(' ').any { it.startsWith(typed, ignoreCase = true) } }.take(8)
     }
 
     private val _state = MutableStateFlow(AskUiState())
